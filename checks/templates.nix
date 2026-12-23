@@ -24,5 +24,8 @@ in
     test "$(${lib.getExe packages.app})" = "hello, app"
     test "$(${lib.getExe packages.workspace})" = "hello, workspace"
     cmp ${packages.lib}/share/blood/greeting/lib.blood ${self.templates.lib.path}/lib.blood
+    for envrc in ${self.templates.app.path}/.envrc ${self.templates.lib.path}/.envrc ${self.templates.workspace.path}/.envrc; do
+      test "$(cat "$envrc")" = "use flake"
+    done
     touch "$out"
   ''

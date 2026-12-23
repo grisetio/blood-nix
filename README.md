@@ -173,7 +173,7 @@ The Home Manager module can also install the agent skill:
 | `antigravity` | `.gemini/antigravity/skills/blood` |
 | `opencode` | `.config/opencode/skills/blood` |
 
-The module replaces the skill's `## Install` section with instructions for a Nix install. The rest is upstream's text. `packages.<system>.blood-skill` holds the original.
+The module installs `blood.skill`, which removes upstream's `## Install` section, prepends a `## Nix` section pointing at `github:grisetio/blood-nix`, and adds `references/nix.md`. `packages.<system>.blood-skill` holds the original.
 
 Every module has a `package` option. On Linux, each one also installs LLD.
 

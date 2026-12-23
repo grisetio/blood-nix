@@ -2,7 +2,12 @@
   inherit (pkgs) callPackage;
   release = callPackage ./release.nix {};
   blood-skill = callPackage ./blood-skill {inherit release;};
-  blood = callPackage ./blood {inherit release blood-skill;};
+  baseBlood = callPackage ./blood {inherit release blood-skill;};
+  blood =
+    baseBlood
+    // {
+      tests.packaging = callPackage ../checks/packaging.nix {blood = baseBlood;};
+    };
 in {
   inherit blood blood-skill;
   inherit (blood) buildBloodPackage;

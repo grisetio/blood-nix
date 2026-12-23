@@ -146,14 +146,17 @@
 in
   assert lib.assertMsg (failures == []) report;
     runCommand "blood-modules-check" {} ''
-      grep -Fq 'Nix manages this Blood install.' ${skill}/SKILL.md
+      grep -Fq 'github:grisetio/blood-nix' ${skill}/SKILL.md
+      grep -Fxq '## Nix' ${skill}/SKILL.md
       grep -Fxq '## Where to read next' ${skill}/SKILL.md
-      if grep -Eq 'install\.sh|\.local/blood' ${skill}/SKILL.md; then
+      test -s ${skill}/references/nix.md
+      if grep -Eq 'install\.sh|releases/download|\.local/blood' ${skill}/SKILL.md; then
         echo "the skill still describes the upstream installer" >&2
         exit 1
       fi
       cp -r --no-preserve=mode ${skill} patched
-      cp ${blood.skill}/SKILL.md patched/SKILL.md
-      diff -r patched ${blood.skill}
+      cp ${blood.rawSkill}/SKILL.md patched/SKILL.md
+      rm patched/references/nix.md
+      diff -r patched ${blood.rawSkill}
       touch "$out"
     ''

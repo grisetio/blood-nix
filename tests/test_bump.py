@@ -113,6 +113,7 @@ class FetchTest(unittest.TestCase):
     def test_names_the_url_that_failed(self) -> None:
         url = "https://github.com/missing"
         failure = urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        self.addCleanup(failure.close)
         with (
             mock.patch.object(bump.urllib.request, "urlopen", side_effect=failure),
             self.assertRaisesRegex(bump.BumpError, "https://github.com/missing.*404"),
