@@ -1,0 +1,9 @@
+Package {
+    name: "checksum"
+    version: "0.1.0"
+    entry: "checksum.main"
+    ffi: Ffi {
+        symbols: ["crc32_z"]
+        common: Link { libs: ["z"] }
+    }
+}

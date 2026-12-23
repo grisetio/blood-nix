@@ -1,0 +1,33 @@
+{
+  actionlint,
+  alejandra,
+  deadnix,
+  git,
+  just,
+  linkFarm,
+  mkShellNoCC,
+  python3,
+  shellcheck,
+  tree-sitter-blood,
+  tree-sitter-grammars,
+}:
+mkShellNoCC {
+  packages = [
+    actionlint
+    alejandra
+    deadnix
+    git
+    just
+    (python3.withPackages (ps: [ps.tree-sitter]))
+    shellcheck
+  ];
+  BLOOD_NIX_CI_SHELL = "1";
+  BLOOD_NIX_GRAMMARS = linkFarm "blood-nix-lint-grammars" {
+    bash = tree-sitter-grammars.tree-sitter-bash;
+    blood = tree-sitter-blood;
+    just = tree-sitter-grammars.tree-sitter-just;
+    nix = tree-sitter-grammars.tree-sitter-nix;
+    python = tree-sitter-grammars.tree-sitter-python;
+    yaml = tree-sitter-grammars.tree-sitter-yaml;
+  };
+}

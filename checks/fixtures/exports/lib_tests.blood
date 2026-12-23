@@ -1,0 +1,5 @@
+namespace exports
+
+test "adds" {
+    assert add(2, 3) == 5
+}

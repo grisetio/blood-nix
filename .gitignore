@@ -1,0 +1,6 @@
+.direnv/
+.run/
+.work/
+__pycache__/
+result
+result-*

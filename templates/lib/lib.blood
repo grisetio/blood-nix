@@ -1,0 +1,5 @@
+namespace greeting
+
+pub fn greet(name: str) -> str {
+    "hello, $name\n"
+}

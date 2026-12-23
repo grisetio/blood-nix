@@ -1,0 +1,5 @@
+.blood/
+.direnv/
+result
+result-*
+/app

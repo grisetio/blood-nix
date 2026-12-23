@@ -1,0 +1,6 @@
+namespace checksum
+
+test "matches the CRC-32 check value" {
+    let sum = provide { Zlib } { checksum("123456789") }
+    assert sum == 0xcbf43926
+}

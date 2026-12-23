@@ -1,0 +1,9 @@
+namespace app
+
+pub fn message() -> str {
+    greeting.greet("workspace")
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(message())?
+}

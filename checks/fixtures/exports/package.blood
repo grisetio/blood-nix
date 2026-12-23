@@ -1,0 +1,5 @@
+Package {
+    name: "exports"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["exports_add"] }
+}

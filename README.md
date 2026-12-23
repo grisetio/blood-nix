@@ -1,0 +1,205 @@
+# blood-nix
+
+Nix packages, modules, templates and a hermetic builder for the [Blood programming language](https://github.com/anomalyco/blood).
+
+| System | Compiler | Notes |
+|---|---|---|
+| `x86_64-linux` | Upstream release, patched for Nix | Needs an x86-64-v3 CPU |
+| `aarch64-linux` | Upstream release, patched for Nix | Needs Armv8.2 with dot product |
+| `aarch64-darwin` | Upstream release, unchanged | Needs macOS 15 or later |
+
+## Quick start
+
+Run Blood without installing it:
+
+```sh
+nix run github:grisetio/blood-nix -- --version
+```
+
+Start a project:
+
+```sh
+nix flake init -t github:grisetio/blood-nix#app
+nix develop
+blood test
+```
+
+The templates are `app` (the default), `lib` and `workspace`. Each has a `flake.nix`, tests and a dev shell.
+
+Add it to a flake:
+
+```nix
+{
+  inputs.blood-nix = {
+    url = "github:grisetio/blood-nix";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+}
+```
+
+## Outputs
+
+| Output | What it provides |
+|---|---|
+| `packages.<system>.default`, `blood` | `blood`, `blood-dev` and the precompiled standard library |
+| `packages.<system>.blood-skill` | Upstream's agent skill, extracted from the release |
+| `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
+| `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which pins a release in a checkout of this repository |
+| `lib.<system>.buildBloodPackage` | Offline builder for Blood packages |
+| `overlays.default` | `blood`, `blood-skill`, `tree-sitter-blood` and `buildBloodPackage` |
+| `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
+| `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill |
+| `devShells.<system>.default` | Blood, Git and LLD, plus Clang on Linux |
+| `templates.{app,lib,workspace}` | Starter projects |
+
+## Build a Blood package
+
+```nix
+blood-nix.lib.${system}.buildBloodPackage {
+  pname = "app";
+  version = "0.1.0";
+  src = ./.;
+}
+```
+
+This builds the `entry` from `package.blood` in release mode, runs `blood check` and `blood test`, and installs `$out/bin/app`.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `entry` | `null` | Entry point, such as `"app.main"`. A workspace needs one, because its root has no `package.blood`. |
+| `binName` | `pname` | Name of the installed file |
+| `target` | `null` | Value for `--target`, such as `"wasm32"` |
+| `emit` | `"exe"` | `"exe"`, `"cdylib"`, `"dylib"`, `"staticlib"` or `"source"` |
+| `release` | `true` | Build with `--release`, or `--dev` when `false` |
+| `doCheck` | `true` | Run `blood check` and `blood test`. A package with no tests fails here. |
+| `doLint` | `false` | Run `blood lint` |
+| `extraBuildFlags` | `[]` | More `blood build` arguments |
+| `extraTestFlags` | `[]` | More `blood test` arguments |
+| `depsHash` | `null` | Hash of the external packages in `package.lock` |
+
+Other attributes, such as `nativeBuildInputs`, `buildInputs`, `env`, `postInstall`, `passthru` and `meta`, go to `mkDerivation`.
+
+| Build | Installed file |
+|---|---|
+| `emit = "exe"` | `bin/<binName>` |
+| `emit = "cdylib"` or `"dylib"` | `lib/lib<binName>.so`, or `.dylib` on macOS |
+| `emit = "staticlib"` | `lib/lib<binName>.a` |
+| A WebAssembly target | `lib/<binName>.wasm` |
+| `emit = "source"` | `share/blood/<pname>/`, for a library with no program or C exports |
+
+### C libraries
+
+Name the library and the symbols you call in `package.blood`, and put its Nix package in `buildInputs`:
+
+```blood
+Package {
+    name: "app"
+    entry: "app.main"
+    ffi: Ffi {
+        symbols: ["crc32_z"]
+        common: Link { libs: ["z"] }
+    }
+}
+```
+
+```nix
+blood-nix.lib.${system}.buildBloodPackage {
+  pname = "app";
+  version = "0.1.0";
+  src = ./.;
+  buildInputs = [pkgs.zlib];
+}
+```
+
+The compiler then finds the library and its headers, and the program finds the library when it runs. Tools that run during the build go in `nativeBuildInputs`. `blood guide ffi` covers the Blood side.
+
+To use the library in a dev shell on Linux, extend the default one:
+
+```nix
+pkgs.mkShellNoCC {
+  inputsFrom = [blood-nix.devShells.${system}.default];
+  buildInputs = [pkgs.zlib];
+}
+```
+
+### External dependencies
+
+Builds have no network access. If `blood pkg add` put a package in `package.lock`, pin it with `depsHash`:
+
+1. Set `depsHash = nixpkgs.lib.fakeHash;` and build.
+2. Copy the hash from the `got:` line into `depsHash`.
+
+Repeat this when `package.lock` changes. Workspace members need no hash.
+
+## Install with a module
+
+NixOS and nix-darwin take the same options. Import `nixosModules.default` or `darwinModules.default`:
+
+```nix
+{
+  imports = [blood-nix.nixosModules.default];
+  programs.blood = {
+    enable = true;
+    extraPackages = [pkgs.wasmtime];
+  };
+}
+```
+
+The Home Manager module can also install the agent skill:
+
+```nix
+{
+  imports = [blood-nix.homeManagerModules.default];
+  programs.blood = {
+    enable = true;
+    skill = {
+      enable = true;
+      targets.opencode = false;
+    };
+  };
+}
+```
+
+`skill.enable` installs the skill for every agent below. Set a target to `false` to skip it.
+
+| `skill.targets` | Directory under `$HOME` |
+|---|---|
+| `claudeCode` | `.claude/skills/blood` |
+| `codex` | `.codex/skills/blood` |
+| `antigravity` | `.gemini/antigravity/skills/blood` |
+| `opencode` | `.config/opencode/skills/blood` |
+
+The module replaces the skill's `## Install` section with instructions for a Nix install. The rest is upstream's text. `packages.<system>.blood-skill` holds the original.
+
+Every module has a `package` option. On Linux, each one also installs LLD.
+
+## How the wrapper behaves
+
+- **Updates come from Nix.** `blood update`, `blood toolchain install` and `blood toolchain default` exit with status 2 and say what to do instead.
+- **The installed compiler runs.** `BLOOD_TOOLCHAIN` defaults to `local`, so a project's `toolchain:` pin does not download another compiler. Set `BLOOD_TOOLCHAIN` to choose one yourself.
+- **Tools are there when you need them.** Git and LLD follow your own `PATH`, so your versions win. Linux adds Clang too.
+- **The right Clang is used.** On Linux, `BLOOD_CC` defaults to Nix's wrapped `clang`, because Blood would otherwise prefer an unwrapped `clang-NN` that cannot find glibc. Android targets keep Blood's own NDK lookup.
+- **WebAssembly builds work.** For WebAssembly targets on macOS, `BLOOD_CC` defaults to LLVM's Clang, because Apple's cannot emit WebAssembly. Nix's hardening flags are off for these targets, because Clang rejects some of them.
+
+If you set `BLOOD_CC`, the wrapper leaves it alone. Native builds on macOS use the Clang on your `PATH`, such as the one in the Xcode command line tools.
+
+Override the package to change the update policy:
+
+```nix
+blood-nix.packages.${system}.blood.override {
+  updateHint = "ask the platform team for a new version";
+}
+```
+
+`allowSelfUpdate = true` lets the update commands through. Compilers they install go under `~/.blood` and run only when you set `BLOOD_TOOLCHAIN` to their version. On NixOS, they also need a dynamic linker such as nix-ld.
+
+## Update Blood
+
+A daily workflow pins new releases, builds everything on `x86_64-linux` and opens a pull request. To pin a release by hand, run this in a checkout:
+
+```sh
+just bump
+just bump 0.0.19
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development, [CHANGELOG.md](CHANGELOG.md) for changes and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. This repository is under the [MIT license](LICENSE).

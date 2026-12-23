@@ -1,0 +1,98 @@
+name: Update Blood
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Blood release to pin (default is the latest)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Pin and verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      changed: ${{ steps.pin.outputs.changed }}
+      pin: ${{ steps.pin.outputs.pin }}
+      version: ${{ steps.pin.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+      - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7
+      - name: Pin the release
+        id: pin
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          nix run "git+file://$PWD?shallow=1#update" -- ${VERSION:+"$VERSION"}
+          if git diff --quiet -- pkgs/pin.json; then
+            echo changed=false >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo changed=true
+            echo "version=$(jq --raw-output .version pkgs/pin.json)"
+            echo "pin=$(jq --compact-output . pkgs/pin.json)"
+          } >>"$GITHUB_OUTPUT"
+      - name: Build every check and package
+        if: steps.pin.outputs.changed == 'true'
+        run: nix develop "git+file://$PWD?shallow=1#ci" --command just check --verbose
+
+  propose:
+    name: Open the pull request
+    needs: verify
+    if: needs.verify.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Apply the verified pin
+        env:
+          PIN: ${{ needs.verify.outputs.pin }}
+        run: jq . <<<"$PIN" >pkgs/pin.json
+      - name: Open or update the pull request
+        id: pull-request
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
+        with:
+          add-paths: pkgs/pin.json
+          branch: update/blood
+          delete-branch: true
+          commit-message: "chore: update Blood to v${{ needs.verify.outputs.version }}"
+          title: "chore: update Blood to v${{ needs.verify.outputs.version }}"
+          body: |
+            Pins [Blood v${{ needs.verify.outputs.version }}](https://github.com/anomalyco/blood/releases/tag/v${{ needs.verify.outputs.version }}).
+
+            Every x86_64-linux check and package built with this pin. CI for all three platforms runs on this branch.
+      - name: Start CI on the pull request branch
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head_sha=$(gh pr list --head update/blood --state open --json headRefOid --jq '.[0].headRefOid // ""')
+          if [ -z "$head_sha" ]; then
+            exit 0
+          fi
+          runs=$(gh run list --workflow ci.yml --branch update/blood --commit "$head_sha" --json databaseId --jq length)
+          if [ "$runs" -eq 0 ]; then
+            gh workflow run ci.yml --ref update/blood
+          fi

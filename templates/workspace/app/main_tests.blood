@@ -1,0 +1,5 @@
+namespace app
+
+test "greets through the library" {
+    assert message() == "hello, workspace\n"
+}

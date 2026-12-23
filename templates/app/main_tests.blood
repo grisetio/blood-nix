@@ -1,0 +1,5 @@
+namespace app
+
+test "greets by name" {
+    assert greeting("blood") == "hello, blood\n"
+}

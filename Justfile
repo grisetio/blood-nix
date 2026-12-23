@@ -1,0 +1,105 @@
+set positional-arguments
+
+flake := "git+file://" + justfile_directory() + "?shallow=1"
+ci_shell := if env("BLOOD_NIX_CI_SHELL", "") == "" { "nix develop '" + flake + "#ci' --command" } else { "" }
+files := "find . -name '.?*' ! -name .github -prune -o -type f"
+
+[private]
+default:
+    @just --list
+
+[doc("Format Nix files and this Justfile")]
+fmt:
+    @{{ files }} -name '*.nix' -print0 | {{ ci_shell }} xargs -0 alejandra --quiet
+    @just --fmt
+
+[doc("Fail if a Nix file or this Justfile is not formatted")]
+fmt-check:
+    @{{ files }} -name '*.nix' -print0 | {{ ci_shell }} xargs -0 alejandra --quiet --check
+    @just --fmt --check
+
+[doc("Run every linter")]
+lint: deadnix shellcheck actionlint
+
+[doc("Fail on unused Nix bindings")]
+deadnix:
+    @{{ files }} -name '*.nix' -print0 | {{ ci_shell }} xargs -0 deadnix --fail
+
+[doc("Lint shell scripts")]
+shellcheck:
+    @{{ files }} -name '*.sh' -print0 | {{ ci_shell }} xargs -0 shellcheck
+
+[doc("Lint GitHub Actions workflows")]
+actionlint:
+    @{{ files }} -path './.github/workflows/*.yml' -print0 | {{ ci_shell }} xargs -0 actionlint
+
+[doc("Fail on comments in code")]
+no-comments:
+    @{{ ci_shell }} python3 -E -s -B checks/no_comments.py .
+
+[doc("Run the unit tests (--verbose lists each test)")]
+test *args:
+    @{{ ci_shell }} python3 -E -s -B -m unittest discover -s tests --quiet "$@"
+
+[doc("Pin a Blood release: just bump, or just bump 0.0.19")]
+bump *args:
+    @nix run '{{ flake }}#update' -- "$@"
+
+[doc("Evaluate every system, then build this system's checks and packages (--verbose streams build logs)")]
+check *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    flags=(--no-link)
+    for arg in "$@"; do
+      case "$arg" in
+        --verbose) flags+=(--print-build-logs) ;;
+        *) echo "just check: unknown argument $arg" >&2; exit 2 ;;
+      esac
+    done
+    nix flake check --no-build --all-systems '{{ flake }}'
+    system=$(nix eval --raw --impure --expr builtins.currentSystem)
+    targets=()
+    for output in checks packages; do
+      names=$(nix eval --raw "{{ flake }}#$output.$system" --apply 'set: toString (builtins.attrNames set)')
+      for name in $names; do
+        targets+=("{{ flake }}#$output.$system.$name")
+      done
+    done
+    nix build "${flags[@]}" "${targets[@]}"
+    echo "built ${#targets[@]} checks and packages for $system"
+
+[doc("Build this system's packages and the checks that depend on it (--all-systems adds the checks CI runs once)")]
+check-platform *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    linted=" actionlint deadnix fmt shellcheck "
+    portable=" bump-tests no-comments "
+    skipped="$linted$portable"
+    flags=(--no-link)
+    for arg in "$@"; do
+      case "$arg" in
+        --all-systems) skipped="$linted" ;;
+        --verbose) flags+=(--print-build-logs) ;;
+        *) echo "just check-platform: unknown argument $arg" >&2; exit 2 ;;
+      esac
+    done
+    if [ "$skipped" = "$linted" ]; then
+      nix flake check --no-build --all-systems '{{ flake }}'
+    fi
+    system=$(nix eval --raw --impure --expr builtins.currentSystem)
+    targets=()
+    for package in blood blood-skill tree-sitter-blood update; do
+      targets+=("{{ flake }}#packages.$system.$package")
+    done
+    checks=$(nix eval --raw "{{ flake }}#checks.$system" --apply 'set: toString (builtins.attrNames set)')
+    for check in $checks; do
+      case "$skipped" in
+        *" $check "*) ;;
+        *) targets+=("{{ flake }}#checks.$system.$check") ;;
+      esac
+    done
+    nix build "${flags[@]}" "${targets[@]}"
+    printf 'built %s\n' "${targets[@]##*#}"
+
+[doc("Run everything CI runs on this system")]
+ci: fmt-check lint no-comments test check

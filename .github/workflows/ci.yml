@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BLOOD_NIX_CI_SHELL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch the pinned lint tools
+        run: |
+          python3 -E -s -B checks/fetch_ci_tools.py "$RUNNER_TEMP/ci-tools"
+          echo "$RUNNER_TEMP/ci-tools" >>"$GITHUB_PATH"
+      - name: Check formatting
+        run: just fmt-check
+      - name: Lint
+        run: just lint
+      - name: Run unit tests
+        run: python3 -E -s -B -m unittest tests/test_bump.py tests/test_install_section.py tests/test_fetch_ci_tools.py
+
+  build:
+    name: Build ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-latest
+            flags: --all-systems
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+          - system: aarch64-darwin
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+      - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7
+      - name: Confirm the runner's system
+        env:
+          EXPECTED: ${{ matrix.system }}
+        run: test "$(nix eval --raw --impure --expr builtins.currentSystem)" = "$EXPECTED"
+      - name: Build this system's packages and checks
+        run: nix shell --inputs-from "git+file://$PWD?shallow=1" nixpkgs#just --command just check-platform --verbose ${{ matrix.flags }}

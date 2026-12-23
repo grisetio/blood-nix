@@ -1,0 +1,14 @@
+namespace checksum
+
+extern service Zlib {
+    fn crc32(seed: u64, bytes: [u8]) -> u64 = "crc32_z";
+}
+
+pub fn checksum(text: str) -> u64 needs { Zlib } {
+    Zlib.crc32(0, text)
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let sum = provide { Zlib } { checksum("123456789") }
+    std.sys.Stdio.write_out("$sum\n")?
+}
