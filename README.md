@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/blood-nix.gif" alt="Hollow glass Nix logo filling with blood" width="220">
+  <img src="assets/blood-nix.gif" alt="Hollow glass Nix logo filling with blood" width="176">
 </p>
 
 # blood-nix
