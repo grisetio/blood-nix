@@ -43,6 +43,7 @@ in
           --replace-fail '@selfUpdate@' '${selfUpdate}' \
           --replace-fail '@updateHint@' ${lib.escapeShellArg (lib.escapeShellArg updateHint)} \
           --replace-fail '@fallbackPath@' '${fallbackPath}' \
+          --replace-fail '@git@' '${git}/bin/git' \
           --replace-fail '@defaultCC@' '${defaultCC}' \
           --replace-fail '@wasmCC@' '${wasmCC}' \
           --replace-fail '@libexec@' '${unwrapped}/libexec/blood'

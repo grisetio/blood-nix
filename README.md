@@ -177,7 +177,7 @@ Every module has a `package` option. On Linux, each one also installs LLD.
 
 - **Updates come from Nix.** `blood update`, `blood toolchain install` and `blood toolchain default` exit with status 2 and say what to do instead.
 - **The installed compiler runs.** `BLOOD_TOOLCHAIN` defaults to `local`, so a project's `toolchain:` pin does not download another compiler. Set `BLOOD_TOOLCHAIN` to choose one yourself.
-- **Tools are there when you need them.** Git and LLD follow your own `PATH`, so your versions win. Linux adds Clang too.
+- **Tools are there when you need them.** LLD (and Clang on Linux) follow your own `PATH`, so your versions win. `BLOOD_GIT` defaults to Nix's `git` so `blood pkg` does not hit macOS's `/usr/bin/git` shim inside sandboxed builds; set `BLOOD_GIT` to an absolute path to use a different Git.
 - **The right Clang is used.** On Linux, `BLOOD_CC` defaults to Nix's wrapped `clang`, because Blood would otherwise prefer an unwrapped `clang-NN` that cannot find glibc. Android targets keep Blood's own NDK lookup.
 - **WebAssembly builds work.** For WebAssembly targets on macOS, `BLOOD_CC` defaults to LLVM's Clang, because Apple's cannot emit WebAssembly. Nix's hardening flags are off for these targets, because Clang rejects some of them.
 

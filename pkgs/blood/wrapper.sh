@@ -5,6 +5,7 @@ program="@program@"
 self_update="@selfUpdate@"
 update_hint=@updateHint@
 fallback_path="@fallbackPath@"
+default_git="@git@"
 default_cc="@defaultCC@"
 wasm_cc="@wasmCC@"
 
@@ -97,5 +98,6 @@ if [[ -n "$cc" && -z "${BLOOD_CC:-}" ]]; then
   export BLOOD_CC="$cc"
 fi
 export PATH="${PATH:+$PATH:}$fallback_path"
+export BLOOD_GIT="${BLOOD_GIT:-$default_git}"
 export BLOOD_TOOLCHAIN="${BLOOD_TOOLCHAIN:-local}"
 exec "@libexec@/$program" "$@"

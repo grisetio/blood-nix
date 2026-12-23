@@ -129,14 +129,17 @@
       };
     } ''
       export HOME="$TMPDIR"
-      mkdir -p "$out/pkg/greeting"
-      cp ${../templates/lib}/package.blood ${../templates/lib}/lib.blood "$out/pkg/greeting/"
-      echo 'Workspace { members: ["pkg/*"] }' >"$out/workspace.blood"
-      cd "$out"
+      mkdir -p "$TMPDIR/work/pkg/greeting"
+      cp ${../templates/lib}/package.blood ${../templates/lib}/lib.blood "$TMPDIR/work/pkg/greeting/"
+      echo 'Workspace { members: ["pkg/*"] }' >"$TMPDIR/work/workspace.blood"
+      cd "$TMPDIR/work"
       git init --quiet --initial-branch=main
       git add .
       git -c user.name=fixture -c user.email=fixture@invalid commit --quiet --message=fixture
       git tag v${blood.version}
+      git clone --quiet --bare "$TMPDIR/work" "$out"
+      rm -rf "$out/hooks" "$out/info" "$out/description" "$out/branches"
+      printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n' >"$out/config"
     '';
   officialRepositoryUrl = "file://${officialRepository}";
   lockedOfficialApp =
