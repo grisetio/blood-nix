@@ -26,7 +26,7 @@ in
     shellcheck = "shellcheck";
   }
   // {
-    blood-packaging = callPackage ./packaging.nix {inherit blood;};
+    blood-packaging = blood.tests.packaging;
     blood-skill = callPackage ./skill.nix {inherit blood blood-skill;};
     build-blood-package = callPackage ./build-blood-package.nix {
       inherit blood;

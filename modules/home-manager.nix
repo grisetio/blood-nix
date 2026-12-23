@@ -14,7 +14,7 @@ self: {
     opencode = ".config/opencode/skills/blood";
   };
   selected = lib.filterAttrs (name: _: cfg.skill.targets.${name}) skillDirectories;
-  skill = pkgs.callPackage ../pkgs/blood-skill/nix-managed.nix {blood = cfg.package;};
+  skill = cfg.package.skill;
 in {
   options.programs.blood = {
     enable = lib.mkEnableOption "the Blood programming language";

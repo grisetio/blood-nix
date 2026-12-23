@@ -55,8 +55,11 @@ in
     passthru = {
       inherit unwrapped;
       inherit (release) source;
-      skill = blood-skill;
-      installSection = callPackage ../blood-skill/install-section.nix {inherit blood-skill;};
+      rawSkill = blood-skill;
+      skill = callPackage ../blood-skill/nix-managed.nix {
+        inherit blood-skill;
+        readme = ../../README.md;
+      };
       buildBloodPackage = callPackage ../build-blood-package {blood = finalAttrs.finalPackage;};
     };
 
