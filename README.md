@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/blood-nix.gif" alt="Hollow glass Nix logo filling with blood" width="220">
+</p>
+
 # blood-nix
 
 Nix packages, modules, templates and a hermetic builder for the [Blood programming language](https://github.com/anomalyco/blood).

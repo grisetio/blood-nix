@@ -12,6 +12,7 @@ import tree_sitter
 
 SKIPPED_DIRECTORIES = frozenset({".direnv", ".git", ".run", ".work", "__pycache__", "fixtures"})
 PROSE_SUFFIXES = frozenset({".json", ".lock", ".md"})
+BINARY_SUFFIXES = frozenset({".gif"})
 PROSE_NAMES = frozenset({".editorconfig", ".gitignore", "LICENSE"})
 GRAMMAR_BY_NAME = {".envrc": "bash", "Justfile": "just"}
 GRAMMAR_BY_SUFFIX = {
@@ -44,7 +45,7 @@ class Grammars:
 
 
 def grammar_for(path: Path) -> str | None:
-    if path.name in PROSE_NAMES or path.suffix in PROSE_SUFFIXES:
+    if path.name in PROSE_NAMES or path.suffix in PROSE_SUFFIXES or path.suffix in BINARY_SUFFIXES:
         return None
     grammar = GRAMMAR_BY_NAME.get(path.name) or GRAMMAR_BY_SUFFIX.get(path.suffix)
     if grammar is None:

@@ -20,6 +20,7 @@ CLEAN = {
     "a.yml": 'run: |\n  echo "a#b"\n',
     "LICENSE": "# skipped\n",
     "README.md": "# Title\n",
+    "assets/logo.gif": "GIF89a",
     ".git/config": "# skipped\n",
     "checks/fixtures/a.sh": "# skipped\n",
 }
