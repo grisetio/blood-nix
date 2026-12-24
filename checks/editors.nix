@@ -5,12 +5,18 @@
   blood-zed,
   jq,
   neovim-unwrapped,
+  nodejs,
   python3,
   runCommand,
   tree-sitter-blood,
   wasm-tools,
+  writeShellScript,
 }: let
   vscodeExtension = "${blood-vscode}/share/vscode/extensions/${blood-vscode.vscodeExtUniqueId}";
+  recorder = writeShellScript "record-arguments-then-run-blood" ''
+    printf '%s\n' "$@" >"$BLOOD_CHECK_RECORD"
+    exec blood "$@"
+  '';
 in
   assert blood-vscode.vscodeExtUniqueId == "anomalyco.blood";
   assert blood-vscode.vscodeExtPublisher == "anomalyco";
@@ -20,6 +26,7 @@ in
         blood
         jq
         neovim-unwrapped
+        nodejs
         (python3.withPackages (ps: [ps.wasmtime]))
         wasm-tools
       ];
@@ -36,6 +43,8 @@ in
       neovim --cmd 'let g:blood_lsp = v:false'
       neovim --cmd 'lua vim.lsp.enable = nil'
 
+      timeout --kill-after=10 300 node ${./vscode.js} ${vscodeExtension} app ${recorder}
+
       cd ${vscodeExtension}
       jq --exit-status --arg version ${blood.version} '
         .version == $version
@@ -43,7 +52,19 @@ in
         and .name == "blood"
         and .contributes.languages[0].configuration == "./language-configuration.json"
         and .contributes.grammars[0].path == "./blood.tmLanguage.json"
+        and .main == "./dist/extension.js"
+        and .activationEvents == ["onLanguage:blood"]
+        and .capabilities.untrustedWorkspaces.supported == "limited"
+        and (.contributes.configuration.properties | map_values(.default)) == {
+          "blood.lsp.enable": true,
+          "blood.lsp.path": "blood",
+          "blood.lsp.arguments": ["lsp"],
+          "blood.lsp.env": {}
+        }
       ' package.json
+      test -s dist/extension.js
+      test -s ThirdPartyNotices.txt
+      test -z "$(find . -name node_modules)"
       jq --exit-status '.comments.lineComment == "//"' language-configuration.json
       jq --exit-status '.scopeName == "source.blood" and (.patterns | length > 0)' blood.tmLanguage.json
 

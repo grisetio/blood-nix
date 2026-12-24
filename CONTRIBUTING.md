@@ -41,6 +41,8 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/select-blood.nix` | `selectBlood`, which decides the compiler version for a project |
 | `pkgs/lock.nix` | Reads `package.lock` and `toolchain:` during evaluation, and never builds anything to do it |
 | `pkgs/blood-data.nix` | Parser for Blood's data files |
+| `pkgs/blood-vscode/` | The VS Code extension. `manifest.json` is merged into upstream's `package.json`. |
+| `pkgs/blood-vscode/client/` | Its language client, bundled into one file. After you change `package.json`, run `npm install --package-lock-only` there. |
 | `pkgs/lld.nix` | LLD for builds and dev shells. Its `ld.lld` records where each C library is, which plain LLD does not. |
 | `modules/` | `system.nix` for NixOS and nix-darwin, and `home-manager.nix` |
 | `checks/source.nix`, `checks/verify_source.py` | `tests.source`, which `just verify-source` builds |

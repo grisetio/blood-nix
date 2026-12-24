@@ -25,6 +25,7 @@ mkShellNoCC {
   BLOOD_NIX_GRAMMARS = linkFarm "blood-nix-lint-grammars" {
     bash = tree-sitter-grammars.tree-sitter-bash;
     blood = tree-sitter-blood;
+    javascript = tree-sitter-grammars.tree-sitter-javascript;
     just = tree-sitter-grammars.tree-sitter-just;
     lua = tree-sitter-grammars.tree-sitter-lua;
     nix = tree-sitter-grammars.tree-sitter-nix;
