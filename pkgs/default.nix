@@ -35,6 +35,7 @@ in {
   blood-skill = blood.rawSkill;
   blood-skill-nix = blood.skill;
   blood-vscode = callPackage ./blood-vscode {};
+  blood-zed = callPackage ./blood-zed {};
   bloodByAttribute = lib.mapAttrs' (version: lib.nameValuePair (attributeName version)) bloodReleases;
   update = callPackage ./update {};
 }

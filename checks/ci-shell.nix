@@ -30,6 +30,8 @@ mkShellNoCC {
     lua = tree-sitter-grammars.tree-sitter-lua;
     nix = tree-sitter-grammars.tree-sitter-nix;
     python = tree-sitter-grammars.tree-sitter-python;
+    rust = tree-sitter-grammars.tree-sitter-rust;
+    toml = tree-sitter-grammars.tree-sitter-toml;
     yaml = tree-sitter-grammars.tree-sitter-yaml;
   };
 }

@@ -5,7 +5,7 @@
 }: let
   inherit (pkgs) callPackage lib;
   inherit (pkgs.stdenv.hostPlatform) system;
-  inherit (self.packages.${system}) blood blood-nvim blood-skill blood-skill-nix blood-vscode tree-sitter-blood;
+  inherit (self.packages.${system}) blood blood-nvim blood-skill blood-skill-nix blood-vscode blood-zed tree-sitter-blood;
 
   recipe = name: recipeName:
     pkgs.runCommand "blood-nix-${name}" {
@@ -33,7 +33,7 @@ in
       inherit (self.lib.${system}) buildBloodPackage;
       devShell = self.devShells.${system}.default;
     };
-    editors = callPackage ./editors.nix {inherit blood blood-nvim blood-vscode tree-sitter-blood;};
+    editors = callPackage ./editors.nix {inherit blood blood-nvim blood-vscode blood-zed tree-sitter-blood;};
     modules = callPackage ./modules.nix {inherit self;};
     project-selector = callPackage ./project-selector.nix {inherit self;};
     releases = callPackage ./releases.nix {inherit self;};

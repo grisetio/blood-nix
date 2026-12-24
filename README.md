@@ -89,6 +89,7 @@ To pin blood-nix, put a commit in place of `main` and give `fetchTarball` its `s
 | `packages.<system>.blood-skill-nix` | The same skill, changed for Blood installed with Nix |
 | `packages.<system>.blood-nvim` | Neovim plugin with filetype detection, Tree-sitter highlighting, and the language server |
 | `packages.<system>.blood-vscode` | VS Code extension `anomalyco.blood`, with syntax highlighting and the language server |
+| `packages.<system>.blood-zed` | Zed extension with a WebAssembly Tree-sitter grammar and the language server |
 | `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
 | `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
 | `legacyPackages.<system>.blood_0_0_22` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
@@ -96,7 +97,7 @@ To pin blood-nix, put a commit in place of `main` and give `fetchTarball` its `s
 | `lib.<system>.buildBloodPackage` | Offline builder for Blood packages, with the compiler the project pins |
 | `lib.<system>.mkDevShell` | Dev shell with the compiler the project pins |
 | `lib.<system>.selectBlood` | The Blood package a project pins |
-| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-vscode`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_22` style attributes |
+| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_22` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
 | `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill and editor support |
 | `devShells.<system>.default` | The default Blood release, Git, and LLD, plus Clang on Linux |
@@ -312,6 +313,7 @@ The Home Manager module can add Blood support to editors that Home Manager manag
 |---|---|---|
 | `neovim` | `programs.neovim.enable` | Filetype detection, Tree-sitter highlighting, and the language server |
 | `vscode` | `programs.vscode.enable` | Syntax highlighting and the language server, in the profile that `editors.vscode.profile` names |
+| `zed` | `programs.zed-editor.enable` | Tree-sitter highlighting, indentation, bracket matching, the outline, and the language server |
 | `helix` | `programs.helix.enable` | Tree-sitter highlighting, indentation, and the language server |
 
 Each editor runs `blood lsp` with the `blood` on your `PATH`. Start the editor in a project's dev shell to use the compiler that the project pins.
@@ -328,6 +330,24 @@ The VS Code extension needs VS Code 1.91 or later, or an editor built on it, suc
 | `blood.lsp.env` | `{}` | Environment variables to add to the editor's own |
 
 Without Home Manager, add `packages.<system>.blood-nvim` to your Neovim plugins, or `packages.<system>.blood-vscode` to your VS Code extensions.
+
+#### Zed
+
+Set `programs.blood.editors.zed.enable = true` to link the compiled extension into Zed's data directory. To keep the syntax features and turn off `blood lsp`, set `programs.zed-editor.userSettings.languages.Blood.language_servers = ["!blood" "..."];`.
+
+Without Home Manager, link `packages.<system>.blood-zed` to `$XDG_DATA_HOME/zed/extensions/installed/blood` on Linux (`XDG_DATA_HOME` defaults to `~/.local/share`) or `~/Library/Application Support/Zed/extensions/installed/blood` on macOS. Restart Zed if it was running during installation.
+
+Zed looks up `blood` on the project's `PATH`. To use a particular store and branch, set `lsp.blood` in the project's `.zed/settings.json` or configure it in Home Manager.
+
+```nix
+programs.zed-editor.userSettings.lsp.blood.binary.arguments = [
+  "--db" ".blood/store"
+  "--store-branch" "main"
+  "lsp"
+];
+```
+
+If you set `binary.path` or `binary.arguments`, supply the full argument list, including `"lsp"`. Set environment variables such as `BLOOD_DB` and `BLOOD_STD_STORE` in `binary.env`. Zed also sends `initialization_options` at startup and `settings` as workspace configuration. Blood 0.0.22 ignores both JSON values.
 
 ## How the wrapper behaves
 
