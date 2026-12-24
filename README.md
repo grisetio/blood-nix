@@ -88,7 +88,7 @@ To pin blood-nix, put a commit in place of `main` and give `fetchTarball` its `s
 | `packages.<system>.blood-skill` | Upstream's agent skill, extracted from the release |
 | `packages.<system>.blood-skill-nix` | The same skill, changed for Blood installed with Nix |
 | `packages.<system>.blood-nvim` | Neovim plugin with filetype detection, Tree-sitter highlighting, and the language server |
-| `packages.<system>.blood-vscode` | VS Code extension `anomalyco.blood`, for syntax highlighting |
+| `packages.<system>.blood-vscode` | VS Code extension `anomalyco.blood`, with syntax highlighting and the language server |
 | `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
 | `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
 | `legacyPackages.<system>.blood_0_0_22` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
@@ -311,12 +311,21 @@ The Home Manager module can add Blood support to editors that Home Manager manag
 | `editors` | Needs | What it adds |
 |---|---|---|
 | `neovim` | `programs.neovim.enable` | Filetype detection, Tree-sitter highlighting, and the language server |
-| `vscode` | `programs.vscode.enable` | Syntax highlighting, in the profile that `editors.vscode.profile` names. Upstream's extension has no language server yet. |
+| `vscode` | `programs.vscode.enable` | Syntax highlighting and the language server, in the profile that `editors.vscode.profile` names |
 | `helix` | `programs.helix.enable` | Tree-sitter highlighting, indentation, and the language server |
 
-Neovim and Helix run `blood lsp` with the `blood` on your `PATH`. Start the editor in a project's dev shell to use the compiler that the project pins.
+Each editor runs `blood lsp` with the `blood` on your `PATH`. Start the editor in a project's dev shell to use the compiler that the project pins.
 
 Highlighting and the language server need Neovim 0.11 or later. To turn the language server off in Neovim, set `vim.g.blood_lsp = false` in `init.lua`.
+
+The VS Code extension needs VS Code 1.91 or later, or an editor built on it, such as VSCodium, Cursor, or Windsurf. The language server starts only in a workspace you trust. These settings control it. Reload the window after you change one.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `blood.lsp.enable` | `true` | Run the language server. Highlighting works without it. |
+| `blood.lsp.path` | `"blood"` | Executable to run. A plain name is looked up on `PATH`. |
+| `blood.lsp.arguments` | `["lsp"]` | Every argument for the executable. Put global flags such as `--db` before `lsp`. |
+| `blood.lsp.env` | `{}` | Environment variables to add to the editor's own |
 
 Without Home Manager, add `packages.<system>.blood-nvim` to your Neovim plugins, or `packages.<system>.blood-vscode` to your VS Code extensions.
 

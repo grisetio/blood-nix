@@ -1,0 +1,40 @@
+{
+  "description": "Blood language support: syntax highlighting and the blood lsp language server",
+  "main": "./dist/extension.js",
+  "activationEvents": ["onLanguage:blood"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Blood files are highlighted. The language server starts when you trust the workspace."
+    }
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Blood",
+      "properties": {
+        "blood.lsp.enable": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Run `blood lsp` for hover, go to definition, symbols, folding and diagnostics. Syntax highlighting works without it. Reload the window to apply a change."
+        },
+        "blood.lsp.path": {
+          "type": "string",
+          "default": "blood",
+          "markdownDescription": "The `blood` executable. A name without a slash is looked up on `PATH`, so a project's dev shell decides the compiler. Reload the window to apply a change."
+        },
+        "blood.lsp.arguments": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["lsp"],
+          "markdownDescription": "Every argument for the executable. Put global flags such as `--db` before `lsp`. Reload the window to apply a change."
+        },
+        "blood.lsp.env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "default": {},
+          "markdownDescription": "Environment variables for the language server, added to the editor's own. Reload the window to apply a change."
+        }
+      }
+    }
+  }
+}
