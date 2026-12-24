@@ -2,7 +2,7 @@ name: Update Blood
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       version:
@@ -33,39 +33,23 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$'
-          current=$(jq --raw-output .version pkgs/pin.json)
-          if [ -n "$REQUESTED_VERSION" ]; then
-            target="${REQUESTED_VERSION#v}"
-            if [[ ! "$target" =~ $version_re ]]; then
-              echo "invalid requested version: $REQUESTED_VERSION" >&2
-              exit 1
-            fi
-          else
-            release=$(gh api repos/anomalyco/blood/releases/latest)
-            tag=$(jq --raw-output '.tag_name // ""' <<<"$release")
-            target="${tag#v}"
-            if [[ ! "$target" =~ $version_re ]]; then
-              echo "latest GitHub release has no valid tag_name: $tag" >&2
-              exit 1
-            fi
-            for asset in \
-              "SHA256SUMS.txt" \
-              "blood-${target}-macos-arm64.tar.gz" \
-              "blood-${target}-linux-x86_64.tar.gz" \
-              "blood-${target}-linux-arm64.tar.gz"; do
-              if ! jq --exit-status --arg asset "$asset" 'any(.assets[]?; .name == $asset)' <<<"$release" >/dev/null; then
-                echo "Blood v${target} is missing ${asset}; waiting for release upload to finish"
-                echo should_run=false >>"$GITHUB_OUTPUT"
-                exit 0
-              fi
-            done
+          plan=$(python3 -I -B pkgs/update/bump.py --plan ${REQUESTED_VERSION:+"$REQUESTED_VERSION"})
+          ready=$(jq --raw-output .ready <<<"$plan")
+          current=$(jq --raw-output .current <<<"$plan")
+          target=$(jq --raw-output .target <<<"$plan")
+          promote=$(jq --raw-output .promote <<<"$plan")
+          missing=$(jq --raw-output '.missing | join(" ")' <<<"$plan")
+          if [ "$ready" != "true" ]; then
+            echo "Blood v${target} assets are incomplete; waiting for release upload to finish"
+            echo should_run=false >>"$GITHUB_OUTPUT"
+            exit 0
           fi
-          if [ "$target" = "$current" ]; then
-            echo "pkgs/pin.json already pins Blood v${target}"
+          if [ "$promote" != "true" ] && [ -z "$missing" ]; then
+            echo "pkgs/releases.json already pins Blood v${target} and every eligible release"
             echo should_run=false >>"$GITHUB_OUTPUT"
             exit 0
           fi
@@ -75,21 +59,26 @@ jobs:
             pr_number=$(jq --raw-output '.[0].number' <<<"$pr_json")
             base_ref=$(jq --raw-output '.[0].baseRefName' <<<"$pr_json")
             commit_count=$(jq '.[0].commits | length' <<<"$pr_json")
-            pin_only=$(jq '[.[0].files[].path] == ["pkgs/pin.json"]' <<<"$pr_json")
+            pin_only=$(jq '[.[0].files[].path] == ["pkgs/releases.json"]' <<<"$pr_json")
             if [ "$base_ref" != "main" ] || [ "$commit_count" -ne 1 ] || [ "$pin_only" != "true" ]; then
               echo "Open update/blood PR #${pr_number} targets ${base_ref} or has extra commits/file changes; leaving it untouched"
               echo should_run=false >>"$GITHUB_OUTPUT"
               exit 0
             fi
-            pr_version=$(gh api "repos/${GH_REPO}/contents/pkgs/pin.json?ref=update/blood" --jq '.content | @base64d | fromjson | .version')
-            if [ "$pr_version" = "$target" ]; then
+            pr_pins=$(gh api "repos/${GH_REPO}/contents/pkgs/releases.json?ref=update/blood" --jq '.content | @base64d')
+            covered=$(jq --argjson plan "$plan" --argjson pr "$pr_pins" '
+              ($pr.default == $plan.target)
+              and ($pr.releases | has($plan.target))
+              and (all($plan.missing[]; . as $v | $pr.releases | has($v)))
+            ' <<<"$pr_pins")
+            if [ "$covered" = "true" ]; then
               auto_merge=$(jq '.[0].autoMergeRequest != null' <<<"$pr_json")
               if [ "$auto_merge" = "true" ]; then
-                echo "Open update/blood PR #${pr_number} already pins Blood v${target} with auto-merge enabled"
+                echo "Open update/blood PR #${pr_number} already covers the pending Blood release plan with auto-merge enabled"
                 echo should_run=false >>"$GITHUB_OUTPUT"
                 exit 0
               fi
-              echo "Open update/blood PR #${pr_number} already pins Blood v${target}; reconciling auto-merge"
+              echo "Open update/blood PR #${pr_number} already covers the pending Blood release plan; reconciling auto-merge"
               {
                 echo should_run=false
                 echo "enable_auto_merge_pr=${pr_number}"
@@ -97,10 +86,18 @@ jobs:
               exit 0
             fi
           fi
+          if [ "$promote" = "true" ]; then
+            title="chore: update Blood to v${target}"
+          else
+            title="chore: add missed Blood releases"
+          fi
           {
             echo should_run=true
             echo "current=${current}"
             echo "version=${target}"
+            echo "promote=${promote}"
+            echo "missing=${missing}"
+            echo "title=${title}"
           } >>"$GITHUB_OUTPUT"
       - name: Mint updater token
         id: app-token
@@ -112,15 +109,24 @@ jobs:
       - name: Install Nix
         if: steps.check.outputs.should_run == 'true'
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
-      - name: Pin the release
+      - name: Verify and pin the release
         id: pin
         if: steps.check.outputs.should_run == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
+          MISSING: ${{ steps.check.outputs.missing }}
+          PROMOTE: ${{ steps.check.outputs.promote }}
           VERSION: ${{ steps.check.outputs.version }}
         run: |
-          python3 -I -B pkgs/update/bump.py "$VERSION"
-          if git diff --quiet -- pkgs/pin.json; then
+          set -euo pipefail
+          for missed in $MISSING; do
+            python3 -I -B pkgs/update/bump.py --no-default "$missed"
+          done
+          if [ "$PROMOTE" = "true" ]; then
+            python3 -I -B pkgs/update/bump.py "$VERSION"
+          fi
+          if git diff --quiet -- pkgs/releases.json; then
             echo changed=false >>"$GITHUB_OUTPUT"
           else
             echo changed=true >>"$GITHUB_OUTPUT"
@@ -131,12 +137,12 @@ jobs:
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
         with:
           token: ${{ steps.app-token.outputs.token }}
-          add-paths: pkgs/pin.json
+          add-paths: pkgs/releases.json
           base: main
           branch: update/blood
           delete-branch: true
-          commit-message: "chore: update Blood to v${{ steps.check.outputs.version }}"
-          title: "chore: update Blood to v${{ steps.check.outputs.version }}"
+          commit-message: ${{ steps.check.outputs.title }}
+          title: ${{ steps.check.outputs.title }}
           body: |
             Pins [Blood v${{ steps.check.outputs.version }}](https://github.com/anomalyco/blood/releases/tag/v${{ steps.check.outputs.version }}) (from `v${{ steps.check.outputs.current }}`).
 

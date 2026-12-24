@@ -27,7 +27,7 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 
 | Path | Contents |
 |---|---|
-| `pkgs/pin.json` | The pinned release. Change it with `just bump`. |
+| `pkgs/releases.json` | Every pinned release and the default one. Change it with `just bump`. |
 | `pkgs/blood/unwrapped.nix` | Unpacks the release and seals the standard library |
 | `pkgs/blood/wrapper.sh` | Wrapper for `blood` and `blood-dev` |
 | `pkgs/blood/cc.nix` | Clang with the system headers in its own directory, where Blood lets an external package's C sources read them |
@@ -35,6 +35,32 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/lld.nix` | LLD for builds and dev shells. Its `ld.lld` records where each C library is, which plain LLD does not. |
 | `modules/` | `system.nix` for NixOS and nix-darwin, and `home-manager.nix` |
 | `checks/` | Nix checks, the comment scanner and the lint tools CI downloads |
+
+## Pin a release
+
+`just bump` verifies a release before it writes `pkgs/releases.json`. It runs `gh release verify`, which needs `gh auth login` or `GH_TOKEN`.
+
+| Command | What it does |
+|---|---|
+| `just bump` | Pins the latest release and makes it the default |
+| `just bump 0.0.21` | Pins that release and makes it the default |
+| `just bump --no-default 0.0.21` | Pins that release and keeps the current default |
+
+Each entry holds what the updater verified:
+
+| Field | Source |
+|---|---|
+| `commit` | The commit that the release attestation names |
+| `commitObject` | That commit as Git stores it, in base64. Its SHA-1 is `commit`. |
+| `sourceHash` | Nix hash of the source archive for `commit` |
+| `platforms` | Release archives, with hashes from the attestation that also match `SHA256SUMS.txt` |
+| `seed` | The older compiler that built the release, from `.github/release/seed.json`. It lists only the platforms that upstream lists. |
+
+`oldestPin` is `OLDEST_CHECKOUT_PIN` from the default release's compiler, the oldest version Blood lets a project pin. The updater keeps every earlier entry and refuses to change one, because a published release must stay the same.
+
+The `releases` check evaluates every release, but it runs only the newest one that is neither the default nor older than `oldestPin`.
+
+## Compiler and standard library
 
 Blood records a hash of its own executable in `std-store/sysroot.k2` and rejects a store that another binary sealed. Linux builds patch the executable, so `unwrapped.nix` patches it first and then seals a new store. macOS builds keep the signed release as it is. Nothing may change `blood` or `std-store/` after that.
 

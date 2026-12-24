@@ -1,13 +1,15 @@
 {
+  gh,
+  git,
   nix,
   python3,
   writeShellApplication,
 }:
 writeShellApplication {
   name = "blood-nix-update";
-  runtimeInputs = [nix python3];
+  runtimeInputs = [gh git nix python3];
   text = ''
     exec python3 -I -B ${./bump.py} "$@"
   '';
-  meta.description = "Pin a Blood release in a blood-nix checkout";
+  meta.description = "Verify and pin a Blood release in a blood-nix checkout";
 }

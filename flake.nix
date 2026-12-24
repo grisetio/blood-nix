@@ -10,7 +10,7 @@
     inherit (nixpkgs) lib;
     systems = ["x86_64-linux" "aarch64-linux" "aarch64-darwin"];
     forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
-    bloodPackages = pkgs: import ./pkgs {inherit pkgs;};
+    bloodPackages = pkgs: import ./pkgs {inherit lib pkgs;};
   in {
     packages = forAllSystems (pkgs: let
       inherit (bloodPackages pkgs) blood blood-skill tree-sitter-blood update;
@@ -18,6 +18,11 @@
       inherit blood blood-skill tree-sitter-blood update;
       default = blood;
     });
+
+    legacyPackages = forAllSystems (pkgs: let
+      inherit (bloodPackages pkgs) bloodByAttribute bloodReleases;
+    in
+      bloodByAttribute // {inherit bloodReleases;});
 
     apps = forAllSystems (pkgs: let
       app = package: {
@@ -36,9 +41,10 @@
       inherit (self.packages.${pkgs.stdenv.hostPlatform.system}.blood) buildBloodPackage;
     });
 
-    overlays.default = final: _prev: {
-      inherit (bloodPackages final) blood blood-skill tree-sitter-blood buildBloodPackage;
-    };
+    overlays.default = final: _prev: let
+      inherit (bloodPackages final) blood blood-skill bloodByAttribute bloodReleases buildBloodPackage tree-sitter-blood;
+    in
+      bloodByAttribute // {inherit blood blood-skill bloodReleases buildBloodPackage tree-sitter-blood;};
 
     nixosModules.default = lib.modules.importApply ./modules/system.nix self;
     darwinModules.default = lib.modules.importApply ./modules/system.nix self;

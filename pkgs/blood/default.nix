@@ -58,7 +58,7 @@ in
 
     passthru = {
       inherit cc unwrapped;
-      inherit (release) source;
+      inherit (release) commit commitObject oldestPin seed source;
       rawSkill = blood-skill;
       skill = callPackage ../blood-skill/nix-managed.nix {
         inherit blood-skill;

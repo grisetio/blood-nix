@@ -41,7 +41,7 @@ no-comments:
 test *args:
     @{{ ci_shell }} python3 -E -s -B -m unittest discover -s tests --quiet "$@"
 
-[doc("Pin a Blood release: just bump, or just bump 0.0.19")]
+[doc("Verify and pin a Blood release: just bump, or just bump 0.0.21 (--no-default keeps the default)")]
 bump *args:
     @nix run '{{ flake }}#update' -- "$@"
 

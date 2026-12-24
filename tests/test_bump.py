@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -20,13 +21,29 @@ bump = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bump)
 
 VERSION = "1.2.3"
+TAG = f"v{VERSION}"
 SOURCE_HASH = "sha256-" + base64.b64encode(b"\1" * 32).decode()
-DIGESTS = {
-    template.format(version=VERSION): hashlib.sha256(system.encode()).hexdigest()
-    for system, template in bump.ASSETS.items()
-}
+DIGESTS = {bump.asset_name(system, VERSION): hashlib.sha256(system.encode()).hexdigest() for system in bump.TARGETS}
 CHECKSUMS = "".join(f"{digest}  {name}\n" for name, digest in DIGESTS.items()).encode()
-OLD_PIN = {"version": "1.2.2", "sourceHash": "sha256-old", "platforms": {}}
+ATTESTED = {**DIGESTS, "SHA256SUMS.txt": hashlib.sha256(CHECKSUMS).hexdigest()}
+COMMIT_BODY = b"tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nauthor A <a@example.com> 1 +0000\ncommitter A <a@example.com> 1 +0000\n\n\xff release\n"
+COMMIT = bump.commit_id(COMMIT_BODY)
+DISPATCH = '/// Older than `OLDEST_CHECKOUT_PIN`.\npub const OLDEST_CHECKOUT_PIN: str = "1.2.0"\n\npriv fn f(version: str) -> bool {\n'
+SEED = {"tag": "v1.2.2", "sha256": {"linux-x86_64": "a" * 64, "macos-arm64": "b" * 64, "windows-x86_64": "c" * 64}}
+OLD_RELEASE = {"commit": "0" * 40, "commitObject": "", "sourceHash": "sha256-old", "platforms": {}}
+OLD_PINS = {"default": "1.2.2", "oldestPin": "1.1.0", "releases": {"1.2.2": OLD_RELEASE, "1.10.0": OLD_RELEASE}}
+
+
+def attestation(
+    repository: str = "anomalyco/blood",
+    tag: str = TAG,
+    commit: str = COMMIT,
+    digests: dict[str, str] = ATTESTED,
+) -> bytes:
+    subjects = [{"uri": f"pkg:github/anomalyco/blood@{TAG}", "digest": {"sha1": commit}}]
+    subjects += [{"name": name, "digest": {"sha256": digest}} for name, digest in digests.items()]
+    statement = {"subject": subjects, "predicate": {"repository": repository, "tag": tag}}
+    return json.dumps({"verificationResult": {"statement": statement}}).encode()
 
 
 class ParseVersionTest(unittest.TestCase):
@@ -39,6 +56,12 @@ class ParseVersionTest(unittest.TestCase):
         for text in ("", "latest", "1.2", "../1.2.3", "1.2.3/..", "1.2.3?x", "1.2.3\n", "vv1.2.3", "١.2.3"):
             with self.subTest(text), self.assertRaises(bump.BumpError):
                 bump.parse_version(text)
+
+
+class VersionOrderTest(unittest.TestCase):
+    def test_follows_semantic_versioning(self) -> None:
+        ordered = ["0.0.9", "0.0.10", "1.0.0-1", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-rc.2", "1.0.0-rc.10", "1.0.0", "1.2.0"]
+        self.assertEqual(sorted(reversed(ordered), key=bump.version_order), ordered)
 
 
 class ParseChecksumsTest(unittest.TestCase):
@@ -69,30 +92,182 @@ class HexToSriTest(unittest.TestCase):
                 bump.hex_to_sri(digest)
 
 
-class BuildPinTest(unittest.TestCase):
+class ParseAttestationTest(unittest.TestCase):
+    def test_reads_the_commit_and_asset_digests(self) -> None:
+        self.assertEqual(bump.parse_attestation(attestation(), VERSION), (COMMIT, ATTESTED))
+
+    def test_rejects_another_repository_or_tag(self) -> None:
+        for payload, message in (
+            (attestation(repository="attacker/blood"), "repository 'attacker/blood'"),
+            (attestation(tag="v1.2.2"), "tag 'v1.2.2'"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(bump.BumpError, message):
+                bump.parse_attestation(payload, VERSION)
+
+    def test_requires_exactly_one_commit(self) -> None:
+        document = json.loads(attestation())
+        subjects = document["verificationResult"]["statement"]["subject"]
+        release = subjects[0]
+        for commits in (
+            [],
+            [release, release],
+            [{**release, "uri": "pkg:github/anomalyco/blood@v1.2.2"}],
+            [{**release, "digest": {"sha1": "abc123"}}],
+            [{**release, "digest": {"sha1": COMMIT.upper()}}],
+            [{**release, "digest": {"sha1": None}}],
+        ):
+            document["verificationResult"]["statement"]["subject"] = commits + subjects[1:]
+            with self.subTest(commits), self.assertRaisesRegex(bump.BumpError, "does not name one commit"):
+                bump.parse_attestation(json.dumps(document).encode(), VERSION)
+
+    def test_rejects_unusable_asset_digests(self) -> None:
+        for digest in ("", "a" * 40, 1):
+            with self.subTest(digest), self.assertRaisesRegex(bump.BumpError, "no SHA-256 digest for x"):
+                bump.parse_attestation(attestation(digests={"x": digest}), VERSION)
+        document = json.loads(attestation(digests={"x": "a" * 64}))
+        document["verificationResult"]["statement"]["subject"].append({"name": "x", "digest": {"sha256": "b" * 64}})
+        with self.assertRaisesRegex(bump.BumpError, "two digests for x"):
+            bump.parse_attestation(json.dumps(document).encode(), VERSION)
+
+    def test_rejects_other_documents(self) -> None:
+        for payload in (b"{}", b"[]", b"null", b'{"verificationResult": {"statement": {"subject": [], "predicate": {}}}}'):
+            with self.subTest(payload), self.assertRaisesRegex(bump.BumpError, "unexpected shape"):
+                bump.parse_attestation(payload, VERSION)
+
+
+class VerifyReleaseTest(unittest.TestCase):
+    def test_asks_gh_to_verify_the_release(self) -> None:
+        result = subprocess.CompletedProcess([], 0, stdout=b"{}", stderr=b"")
+        with mock.patch.object(bump.subprocess, "run", return_value=result) as run:
+            self.assertEqual(bump.verify_release(VERSION), b"{}")
+        self.assertEqual(
+            run.call_args.args[0],
+            ("gh", "release", "verify", "v1.2.3", "--repo", "anomalyco/blood", "--format", "json"),
+        )
+
+    def test_retries_then_reports_what_gh_said(self) -> None:
+        result = subprocess.CompletedProcess([], 1, stdout=b"{}", stderr=b"no attestations for tag v1.2.3\n")
+        with (
+            mock.patch.object(bump.subprocess, "run", return_value=result) as run,
+            mock.patch.object(bump.time, "sleep"),
+            self.assertRaisesRegex(bump.BumpError, "gh release verify v1.2.3 .*no attestations for tag"),
+        ):
+            bump.verify_release(VERSION)
+        self.assertEqual(run.call_count, bump.ATTEMPTS)
+
+
+class BuildPlatformsTest(unittest.TestCase):
     def test_pins_every_platform(self) -> None:
-        pin = bump.build_pin(VERSION, DIGESTS, SOURCE_HASH)
-        self.assertEqual(pin["version"], VERSION)
-        self.assertEqual(pin["sourceHash"], SOURCE_HASH)
-        self.assertEqual(set(pin["platforms"]), {"aarch64-darwin", "aarch64-linux", "x86_64-linux"})
-        for system, platform in pin["platforms"].items():
-            expected = base64.b64encode(hashlib.sha256(system.encode()).digest()).decode()
-            self.assertEqual(platform["hash"], f"sha256-{expected}")
+        platforms = bump.build_platforms(VERSION, ATTESTED, DIGESTS)
+        self.assertEqual(
+            platforms,
+            {
+                "aarch64-darwin": {"asset": "blood-1.2.3-macos-arm64.tar.gz", "hash": self.sri("aarch64-darwin")},
+                "x86_64-linux": {"asset": "blood-1.2.3-linux-x86_64.tar.gz", "hash": self.sri("x86_64-linux")},
+                "aarch64-linux": {"asset": "blood-1.2.3-linux-arm64.tar.gz", "hash": self.sri("aarch64-linux")},
+            },
+        )
+
+    def sri(self, system: str) -> str:
+        return "sha256-" + base64.b64encode(hashlib.sha256(system.encode()).digest()).decode()
 
     def test_names_the_missing_asset_and_platform(self) -> None:
-        digests = {name: digest for name, digest in DIGESTS.items() if "linux-arm64" not in name}
-        with self.assertRaisesRegex(bump.BumpError, r"no blood-1\.2\.3-linux-arm64\.tar\.gz.*aarch64-linux"):
-            bump.build_pin(VERSION, digests, SOURCE_HASH)
+        attested = {name: digest for name, digest in ATTESTED.items() if "linux-arm64" not in name}
+        with self.assertRaisesRegex(bump.BumpError, r"no attested blood-1\.2\.3-linux-arm64\.tar\.gz.*aarch64-linux"):
+            bump.build_platforms(VERSION, attested, DIGESTS)
+
+    def test_rejects_checksums_that_disagree_with_the_attestation(self) -> None:
+        asset = bump.asset_name("x86_64-linux", VERSION)
+        for checksums in ({**DIGESTS, asset: "f" * 64}, {name: DIGESTS[name] for name in DIGESTS if name != asset}):
+            with self.subTest(checksums), self.assertRaisesRegex(bump.BumpError, f"disagree on {re.escape(asset)}"):
+                bump.build_platforms(VERSION, ATTESTED, checksums)
 
 
-class SourceSriTest(unittest.TestCase):
-    def test_reads_the_hash_nix_reports(self) -> None:
+class CommitObjectTest(unittest.TestCase):
+    def test_matches_the_id_git_computes(self) -> None:
+        result = subprocess.run(
+            ["git", "hash-object", "-t", "commit", "--stdin"], input=COMMIT_BODY, stdout=subprocess.PIPE, check=True
+        )
+        self.assertEqual(result.stdout.decode().strip(), COMMIT)
+
+    def test_encodes_the_attested_commit(self) -> None:
+        self.assertEqual(base64.b64decode(bump.encode_commit_object(COMMIT_BODY, COMMIT)), COMMIT_BODY)
+
+    def test_rejects_a_tampered_body(self) -> None:
+        for body in (b"", COMMIT_BODY[:-1], COMMIT_BODY + b"\n", COMMIT_BODY.replace(b"author A", b"author B")):
+            with self.subTest(body), self.assertRaisesRegex(bump.BumpError, f"not the attested commit {COMMIT}"):
+                bump.encode_commit_object(body, COMMIT)
+
+    def test_fetches_the_commit_behind_a_tag(self) -> None:
+        identity = {f"GIT_{role}_{key}": "a@example.com" for role in ("AUTHOR", "COMMITTER") for key in ("NAME", "EMAIL")}
+        with tempfile.TemporaryDirectory() as remote, mock.patch.dict(os.environ, identity):
+
+            def git(*arguments: str, stdin: bytes = b"") -> str:
+                command = ["git", "--git-dir", remote, "-c", "tag.gpgSign=false", *arguments]
+                return subprocess.run(command, input=stdin, stdout=subprocess.PIPE, check=True).stdout.decode().strip()
+
+            git("init", "--quiet", "--bare")
+            git("config", "uploadpack.allowFilter", "true")
+            tree = git("mktree")
+            parent = git("commit-tree", tree, stdin=b"parent")
+            commit = git("commit-tree", tree, "-p", parent, stdin=b"release")
+            git("tag", "v1.2.3", commit)
+            git("tag", "-a", "-m", "annotated", "v1.2.4", commit)
+            with mock.patch.object(bump, "GIT_REMOTE", f"file://{remote}"):
+                for version in ("1.2.3", "1.2.4"):
+                    with self.subTest(version):
+                        self.assertEqual(bump.commit_id(bump.read_tagged_commit(version)), commit)
+
+
+class PrefetchSourceTest(unittest.TestCase):
+    def test_reads_the_hash_and_path_nix_reports(self) -> None:
         result = subprocess.CompletedProcess([], 0, stdout=json.dumps({"hash": SOURCE_HASH, "storePath": "/x"}))
         with mock.patch.object(bump.subprocess, "run", return_value=result) as run:
-            self.assertEqual(bump.source_sri(VERSION), SOURCE_HASH)
+            self.assertEqual(bump.prefetch_source(COMMIT), (SOURCE_HASH, Path("/x")))
         command = run.call_args.args[0]
         self.assertIn("--unpack", command)
-        self.assertEqual(command[-1], "https://github.com/anomalyco/blood/archive/refs/tags/v1.2.3.tar.gz")
+        self.assertEqual(command[-1], f"https://github.com/anomalyco/blood/archive/{COMMIT}.tar.gz")
+
+
+class ParseOldestPinTest(unittest.TestCase):
+    def test_reads_the_constant(self) -> None:
+        self.assertEqual(bump.parse_oldest_pin(DISPATCH), "1.2.0")
+
+    def test_requires_one_definition(self) -> None:
+        for text in ("", "/// `OLDEST_CHECKOUT_PIN`\n", DISPATCH * 2, DISPATCH.replace('"1.2.0"', "other()")):
+            with self.subTest(text), self.assertRaisesRegex(bump.BumpError, "times instead of once"):
+                bump.parse_oldest_pin(text)
+
+    def test_rejects_a_value_that_is_not_a_version(self) -> None:
+        with self.assertRaisesRegex(bump.BumpError, "not a release version"):
+            bump.parse_oldest_pin(DISPATCH.replace("1.2.0", "latest"))
+
+
+class SeedTest(unittest.TestCase):
+    def test_reads_the_platforms_the_seed_covers(self) -> None:
+        self.assertEqual(
+            bump.parse_seed(json.dumps(SEED)),
+            {
+                "version": "1.2.2",
+                "hashes": {"aarch64-darwin": bump.hex_to_sri("b" * 64), "x86_64-linux": bump.hex_to_sri("a" * 64)},
+            },
+        )
+
+    def test_rejects_malformed_seeds(self) -> None:
+        for seed in ([], {}, {"tag": "v1.2.2"}, {**SEED, "tag": None}, {**SEED, "sha256": {"linux-x86_64": None}}):
+            with self.subTest(seed), self.assertRaisesRegex(bump.BumpError, "unexpected shape"):
+                bump.parse_seed(json.dumps(seed))
+        for seed, message in (
+            ({**SEED, "tag": "latest"}, "not a release version"),
+            ({**SEED, "sha256": {"linux-x86_64": "abc"}}, "not a hex SHA-256 digest"),
+            ({**SEED, "sha256": {"windows-x86_64": "c" * 64}}, "no digest for macos-arm64"),
+        ):
+            with self.subTest(seed), self.assertRaisesRegex(bump.BumpError, message):
+                bump.parse_seed(json.dumps(seed))
+
+    def test_a_release_can_lack_a_seed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertIsNone(bump.read_seed(Path(directory)))
 
 
 class FetchTest(unittest.TestCase):
@@ -159,13 +334,26 @@ class CommandTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
-        self.pin = self.root / "pkgs/pin.json"
+        self.pin = self.root / "pkgs/releases.json"
         self.pin.parent.mkdir()
-        self.pin.write_text(json.dumps(OLD_PIN), encoding="utf-8")
+        self.pin.write_text(bump.render(OLD_PINS), encoding="utf-8")
+        self.source = self.root / "source"
+        for path, text in ((bump.DISPATCH, DISPATCH), (bump.SEED, json.dumps(SEED))):
+            (self.source / path).parent.mkdir(parents=True)
+            (self.source / path).write_text(text, encoding="utf-8")
+        self.attestation = attestation()
+        self.commit_body = COMMIT_BODY
         self.requests: list[str] = []
         self.responses = {
-            "https://api.github.com/repos/anomalyco/blood/releases/latest": json.dumps({"tag_name": f"v{VERSION}"}).encode(),
-            f"https://github.com/anomalyco/blood/releases/download/v{VERSION}/SHA256SUMS.txt": CHECKSUMS,
+            "https://api.github.com/repos/anomalyco/blood/releases/latest": json.dumps({"tag_name": TAG}).encode(),
+            f"https://github.com/anomalyco/blood/releases/download/{TAG}/SHA256SUMS.txt": CHECKSUMS,
+        }
+        self.release = {
+            "commit": COMMIT,
+            "commitObject": base64.b64encode(COMMIT_BODY).decode(),
+            "sourceHash": SOURCE_HASH,
+            "platforms": bump.build_platforms(VERSION, ATTESTED, DIGESTS),
+            "seed": bump.parse_seed(json.dumps(SEED)),
         }
 
     def fetch(self, url: str) -> bytes:
@@ -174,57 +362,108 @@ class CommandTest(unittest.TestCase):
             raise bump.BumpError(f"{url}: 404")
         return self.responses[url]
 
+    def verify(self, version: str) -> bytes:
+        if version != VERSION:
+            raise bump.BumpError(f"gh release verify v{version}: release not found")
+        return self.attestation
+
     def run_command(self, *arguments: str) -> tuple[int, str, str]:
         stdout, stderr = io.StringIO(), io.StringIO()
         with (
             mock.patch.object(bump, "fetch_bytes", self.fetch),
-            mock.patch.object(bump, "source_sri", return_value=SOURCE_HASH),
+            mock.patch.object(bump, "verify_release", self.verify),
+            mock.patch.object(bump, "read_tagged_commit", side_effect=lambda _: self.commit_body),
+            mock.patch.object(bump, "prefetch_source", return_value=bump.Source(SOURCE_HASH, self.source)) as prefetch,
             contextlib.redirect_stdout(stdout),
             contextlib.redirect_stderr(stderr),
         ):
             status = bump.main(["--pin", str(self.pin), *arguments])
+        for call in prefetch.call_args_list:
+            self.assertEqual(call, mock.call(COMMIT))
         return status, stdout.getvalue(), stderr.getvalue()
 
-    def assert_unchanged(self) -> None:
-        self.assertEqual(json.loads(self.pin.read_text(encoding="utf-8")), OLD_PIN)
-        self.assertEqual([path.name for path in self.pin.parent.iterdir()], ["pin.json"])
+    def pins(self) -> dict[str, object]:
+        return json.loads(self.pin.read_text(encoding="utf-8"))
 
-    def test_pins_the_latest_release(self) -> None:
+    def assert_refuses(self, message: str, *arguments: str) -> None:
+        before = self.pin.read_bytes()
+        status, _, errors = self.run_command(*arguments)
+        self.assertEqual(status, 1)
+        self.assertIn(message, errors)
+        self.assertEqual(self.pin.read_bytes(), before)
+        self.assertEqual([path.name for path in self.pin.parent.iterdir()], ["releases.json"])
+
+    def test_makes_the_latest_release_the_default_and_keeps_the_others(self) -> None:
         status, output, _ = self.run_command()
         self.assertEqual(status, 0)
         self.assertIn("v1.2.2 -> v1.2.3", output)
-        text = self.pin.read_text(encoding="utf-8")
-        self.assertEqual(json.loads(text), bump.build_pin(VERSION, DIGESTS, SOURCE_HASH))
-        self.assertEqual(text, json.dumps(json.loads(text), indent=2) + "\n")
+        releases = {"1.2.2": OLD_RELEASE, "1.2.3": self.release, "1.10.0": OLD_RELEASE}
+        self.assertEqual(self.pins(), {"default": "1.2.3", "oldestPin": "1.2.0", "releases": releases})
+        self.assertEqual(self.pin.read_text(encoding="utf-8"), bump.render(self.pins()))
+        self.assertEqual(list(self.pins()["releases"]), list(releases))
 
     def test_pins_a_requested_release_without_asking_for_the_latest(self) -> None:
-        self.assertEqual(self.run_command(f"v{VERSION}")[0], 0)
+        self.assertEqual(self.run_command(TAG)[0], 0)
         self.assertFalse([url for url in self.requests if "api.github.com" in url])
+
+    def test_adds_a_release_without_changing_the_default(self) -> None:
+        (self.source / bump.DISPATCH).unlink()
+        status, output, _ = self.run_command("--no-default", VERSION)
+        self.assertEqual(status, 0)
+        self.assertIn("added Blood v1.2.3; the default stays v1.2.2", output)
+        self.assertEqual(self.pins(), {**OLD_PINS, "releases": {**OLD_PINS["releases"], VERSION: self.release}})
+
+    def test_can_make_a_pinned_release_the_default(self) -> None:
+        self.run_command("--no-default", VERSION)
+        added = self.pins()
+        self.assertEqual(self.run_command(VERSION)[0], 0)
+        self.assertEqual(self.pins(), {**added, "default": VERSION, "oldestPin": "1.2.0"})
+
+    def test_omits_a_missing_seed(self) -> None:
+        (self.source / bump.SEED).unlink()
+        self.assertEqual(self.run_command()[0], 0)
+        self.assertNotIn("seed", self.pins()["releases"][VERSION])
 
     def test_leaves_a_current_pin_alone(self) -> None:
         self.run_command()
         before = self.pin.stat().st_mtime_ns
-        status, output, _ = self.run_command()
-        self.assertEqual(status, 0)
-        self.assertIn("already pins Blood v1.2.3", output)
-        self.assertEqual(self.pin.stat().st_mtime_ns, before)
+        for arguments in ((), ("--no-default",)):
+            with self.subTest(arguments):
+                status, output, _ = self.run_command(*arguments)
+                self.assertEqual(status, 0)
+                self.assertIn("already pins Blood v1.2.3", output)
+                self.assertEqual(self.pin.stat().st_mtime_ns, before)
+
+    def test_refuses_to_change_a_pinned_release(self) -> None:
+        for key, value in (("commit", "0" * 40), ("platforms", {}), ("sourceHash", "sha256-other"), ("seed", None)):
+            pins = {**OLD_PINS, "releases": {**OLD_PINS["releases"], VERSION: {**self.release, key: value}}}
+            self.pin.write_text(bump.render(pins), encoding="utf-8")
+            for arguments in ((), (VERSION,), ("--no-default", VERSION)):
+                with self.subTest(key=key, arguments=arguments):
+                    self.assert_refuses(f"already pins v1.2.3 with another {key};", *arguments)
 
     def test_reports_failures_and_keeps_the_pin(self) -> None:
-        for arguments, message in ((("9.9.9",), "404"), (("nonsense",), "not a release version")):
+        for arguments, message in ((("9.9.9",), "release not found"), (("nonsense",), "not a release version")):
             with self.subTest(arguments):
-                status, _, errors = self.run_command(*arguments)
-                self.assertEqual(status, 1)
-                self.assertIn(message, errors)
-                self.assert_unchanged()
+                self.assert_refuses(message, *arguments)
+
+    def test_refuses_an_attestation_for_another_release(self) -> None:
+        self.attestation = attestation(tag="v1.2.2")
+        self.assert_refuses("is for tag 'v1.2.2'")
+
+    def test_refuses_checksums_that_were_not_attested(self) -> None:
+        self.responses[f"https://github.com/anomalyco/blood/releases/download/{TAG}/SHA256SUMS.txt"] = CHECKSUMS + b"\n"
+        self.assert_refuses("SHA256SUMS.txt for v1.2.3 does not match its attested digest")
+
+    def test_refuses_a_tag_that_moved_off_the_attested_commit(self) -> None:
+        self.commit_body = COMMIT_BODY + b"moved\n"
+        self.assert_refuses(f"not the attested commit {COMMIT}")
 
     def test_rejects_a_release_without_a_tag(self) -> None:
         for payload in (b"{}", b"[]", b'{"tag_name": null}'):
             with self.subTest(payload):
                 self.responses["https://api.github.com/repos/anomalyco/blood/releases/latest"] = payload
-                status, _, errors = self.run_command()
-                self.assertEqual(status, 1)
-                self.assertIn("no tag_name", errors)
-                self.assert_unchanged()
+                self.assert_refuses("no tag_name")
 
     def test_finds_the_pin_from_a_subdirectory(self) -> None:
         nested = self.root / "a/b"
@@ -237,14 +476,108 @@ class CommandTest(unittest.TestCase):
 
 
 class RepositoryPinTest(unittest.TestCase):
-    def test_committed_pin_matches_the_updater_format(self) -> None:
-        text = (SCRIPT.parents[1] / "pin.json").read_text(encoding="utf-8")
-        pin = json.loads(text)
-        self.assertEqual(text, json.dumps(pin, indent=2) + "\n")
-        self.assertEqual(bump.parse_version(pin["version"]), pin["version"])
+    def setUp(self) -> None:
+        self.text = (SCRIPT.parents[1] / "releases.json").read_text(encoding="utf-8")
+        self.pins = json.loads(self.text)
+        self.releases = self.pins["releases"]
+
+    def assert_sha256(self, sri: str) -> None:
+        algorithm, _, digest = sri.partition("-")
+        self.assertEqual(algorithm, "sha256")
+        self.assertEqual(len(base64.b64decode(digest, validate=True)), 32)
+
+    def test_matches_the_updater_format(self) -> None:
+        self.assertEqual(self.text, bump.render(self.pins))
+        self.assertEqual(list(self.pins), ["default", "oldestPin", "releases"])
+        self.assertEqual(list(self.releases), sorted(self.releases, key=bump.version_order))
+        for version in (self.pins["oldestPin"], *self.releases):
+            self.assertEqual(bump.parse_version(version), version)
+
+    def test_the_default_is_pinned_and_not_older_than_the_oldest_pin(self) -> None:
+        self.assertIn(self.pins["default"], self.releases)
+        self.assertGreaterEqual(bump.version_order(self.pins["default"]), bump.version_order(self.pins["oldestPin"]))
+
+    def test_every_commit_object_matches_its_commit(self) -> None:
+        for version, release in self.releases.items():
+            with self.subTest(version):
+                body = base64.b64decode(release["commitObject"], validate=True)
+                self.assertEqual(bump.commit_id(body), release["commit"])
+
+    def test_every_release_pins_its_source_and_platforms(self) -> None:
+        for version, release in self.releases.items():
+            with self.subTest(version):
+                self.assertLessEqual(set(release), {"commit", "commitObject", "sourceHash", "platforms", "seed"})
+                self.assert_sha256(release["sourceHash"])
+                assets = {system: platform["asset"] for system, platform in release["platforms"].items()}
+                self.assertEqual(assets, {system: bump.asset_name(system, version) for system in bump.TARGETS})
+                for platform in release["platforms"].values():
+                    self.assert_sha256(platform["hash"])
+
+    def test_every_seed_matches_the_release_it_names(self) -> None:
+        for version, release in self.releases.items():
+            if "seed" not in release:
+                continue
+            seed = release["seed"]
+            for system, digest in seed["hashes"].items():
+                with self.subTest(version=version, system=system):
+                    self.assert_sha256(digest)
+                    if seed["version"] in self.releases:
+                        self.assertEqual(digest, self.releases[seed["version"]]["platforms"][system]["hash"])
+
+
+class PlanUpdatesTest(unittest.TestCase):
+    @staticmethod
+    def release(
+        version: str,
+        *,
+        draft: bool = False,
+        prerelease: bool = False,
+        missing_asset: str | None = None,
+    ) -> dict[str, object]:
+        assets = [{"name": name} for name in sorted(bump.required_assets(version)) if name != missing_asset]
+        return {"tag_name": f"v{version}", "draft": draft, "prerelease": prerelease, "assets": assets}
+
+    def test_reconciles_missed_intermediate_releases_before_latest(self) -> None:
+        current = {"default": "0.0.20", "oldestPin": "0.0.20", "releases": {"0.0.20": OLD_RELEASE}}
+        published = [
+            self.release("0.0.22"),
+            self.release("0.0.21"),
+            self.release("0.0.20"),
+            self.release("0.0.19"),
+            self.release("0.0.23-rc.1", prerelease=True),
+            self.release("0.0.24", draft=True),
+        ]
+        plan = bump.plan_updates(current, published, self.release("0.0.22"), None)
         self.assertEqual(
-            {system: platform["asset"] for system, platform in pin["platforms"].items()},
-            {system: template.format(version=pin["version"]) for system, template in bump.ASSETS.items()},
+            plan,
+            {"ready": True, "current": "0.0.20", "target": "0.0.22", "missing": ["0.0.21"], "promote": True},
+        )
+
+    def test_reconciles_missed_release_even_when_latest_is_already_default(self) -> None:
+        current = {"default": "0.0.22", "oldestPin": "0.0.20", "releases": {"0.0.20": OLD_RELEASE, "0.0.22": OLD_RELEASE}}
+        published = [self.release("0.0.22"), self.release("0.0.21"), self.release("0.0.20")]
+        plan = bump.plan_updates(current, published, self.release("0.0.22"), None)
+        self.assertEqual(
+            plan,
+            {"ready": True, "current": "0.0.22", "target": "0.0.22", "missing": ["0.0.21"], "promote": False},
+        )
+
+    def test_waits_when_latest_release_assets_are_incomplete(self) -> None:
+        current = {"default": "0.0.21", "oldestPin": "0.0.20", "releases": {"0.0.21": OLD_RELEASE}}
+        incomplete = self.release("0.0.22", missing_asset=bump.CHECKSUMS)
+        plan = bump.plan_updates(current, [incomplete, self.release("0.0.21")], incomplete, None)
+        self.assertEqual(
+            plan,
+            {"ready": False, "current": "0.0.21", "target": "0.0.22", "missing": [], "promote": False},
+        )
+
+    def test_requested_version_limits_backfill_to_older_releases(self) -> None:
+        current = {"default": "0.0.20", "oldestPin": "0.0.20", "releases": {"0.0.20": OLD_RELEASE}}
+        published = [self.release("0.0.23"), self.release("0.0.22"), self.release("0.0.21"), self.release("0.0.20")]
+        plan = bump.plan_updates(current, published, None, "v0.0.22")
+        self.assertEqual(
+            plan,
+            {"ready": True, "current": "0.0.20", "target": "0.0.22", "missing": ["0.0.21"], "promote": True},
         )
 
 

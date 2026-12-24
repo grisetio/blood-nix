@@ -4,8 +4,18 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Every attested Blood release since `v0.0.19`, as `legacyPackages.<system>.blood_0_0_19` and so on, and by version in `legacyPackages.<system>.bloodReleases`. The overlay has both.
+- `blood-nix-update --no-default`, which pins a release without making it the default.
+- `commit`, `commitObject`, `oldestPin` and `seed` on the `blood` package.
+
 ### Changed
 
+- `blood-nix-update` pins only releases that pass `gh release verify`, and refuses to change a release that is already pinned. It now needs a signed-in GitHub CLI or `GH_TOKEN`.
+- Sources come from the attested commit instead of the tag.
+- `pkgs/releases.json` replaces `pkgs/pin.json` and keeps earlier releases.
+- The update workflow runs every six hours instead of every hour.
 - Native builds on macOS use Nix's Clang and Apple SDK by default, so programs link without Xcode. `BLOOD_CC`, `SDKROOT` and `DEVELOPER_DIR` still win.
 - Native builds on Linux no longer use a `clang` from `PATH`. Set `BLOOD_CC` to choose another compiler.
 

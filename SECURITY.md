@@ -6,4 +6,4 @@ Report vulnerabilities in the Blood compiler, standard library or packages to [a
 
 Only the latest commit on `main` gets fixes.
 
-Each Blood release is pinned by SHA-256 hash in `pkgs/pin.json`. The hashes come from the release's own `SHA256SUMS.txt`, so they detect a changed download but not a compromised upstream release.
+Each Blood release is pinned in `pkgs/releases.json` by commit and SHA-256 hash. Before the updater writes an entry, `gh release verify` checks GitHub's signed attestation for the release. The commit and archive hashes come from that attestation. This detects a tag or download that changed after publication, but not a release that was compromised before it.
