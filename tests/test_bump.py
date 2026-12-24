@@ -115,10 +115,43 @@ class FetchTest(unittest.TestCase):
         failure = urllib.error.HTTPError(url, 404, "Not Found", None, None)
         self.addCleanup(failure.close)
         with (
-            mock.patch.object(bump.urllib.request, "urlopen", side_effect=failure),
+            mock.patch.object(bump.urllib.request, "urlopen", side_effect=failure) as urlopen,
+            mock.patch.object(bump.time, "sleep") as sleep,
             self.assertRaisesRegex(bump.BumpError, "https://github.com/missing.*404"),
         ):
             bump.fetch_bytes(url)
+        self.assertEqual(urlopen.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_retries_transient_http_and_network_errors(self) -> None:
+        url = "https://github.com/transient"
+        transient = urllib.error.HTTPError(url, 503, "Service Unavailable", None, None)
+        self.addCleanup(transient.close)
+        with (
+            mock.patch.object(
+                bump.urllib.request,
+                "urlopen",
+                side_effect=[transient, OSError("timed out"), io.BytesIO(b"ok")],
+            ) as urlopen,
+            mock.patch.object(bump.time, "sleep") as sleep,
+        ):
+            self.assertEqual(bump.fetch_bytes(url), b"ok")
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertEqual(sleep.call_args_list, [mock.call(1), mock.call(2)])
+
+    def test_stops_after_max_retry_attempts(self) -> None:
+        url = "https://github.com/down"
+        failures = [urllib.error.HTTPError(url, 502, "Bad Gateway", None, None) for _ in range(bump.ATTEMPTS)]
+        for failure in failures:
+            self.addCleanup(failure.close)
+        with (
+            mock.patch.object(bump.urllib.request, "urlopen", side_effect=failures) as urlopen,
+            mock.patch.object(bump.time, "sleep") as sleep,
+            self.assertRaisesRegex(bump.BumpError, "https://github.com/down.*502"),
+        ):
+            bump.fetch_bytes(url)
+        self.assertEqual(urlopen.call_count, bump.ATTEMPTS)
+        self.assertEqual(sleep.call_count, bump.ATTEMPTS - 1)
 
 
 class CommandTest(unittest.TestCase):

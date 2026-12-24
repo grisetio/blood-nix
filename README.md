@@ -199,7 +199,7 @@ blood-nix.packages.${system}.blood.override {
 
 ## Update Blood
 
-A daily workflow pins new releases, builds everything on `x86_64-linux` and opens a pull request. To pin a release by hand, run this in a checkout:
+An automated workflow pins new releases, opens a pull request, and merges once CI passes on all three platforms. To pin a release by hand, run this in a checkout:
 
 ```sh
 just bump
