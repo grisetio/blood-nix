@@ -68,6 +68,10 @@ class NoCommentsTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("a.lua: no comment grammar is registered", errors)
 
+    def test_skips_git_worktree_file(self) -> None:
+        status, errors = self.scan({".git": "gitdir: /tmp/main/.git/worktrees/branch\n", "a.py": "x = 1\n"})
+        self.assertEqual((status, errors), (0, ""))
+
 
 if __name__ == "__main__":
     unittest.main()
