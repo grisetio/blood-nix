@@ -1,5 +1,6 @@
 {
   lib,
+  apple-sdk,
   blood,
   clang,
   lld,
@@ -11,7 +12,9 @@
   selfUpdating = blood.override {allowSelfUpdate = true;};
   customHint = blood.override {updateHint = "run it's-custom \"now\" & here";};
 in
-  runCommand "blood-packaging-check" {} ''
+  runCommand "blood-packaging-check" {
+    buildInputs = lib.optionals isDarwin [apple-sdk];
+  } ''
     export HOME="$TMPDIR/home" BLOOD_OFFLINE=1
     mkdir -p "$HOME"
     cd "$TMPDIR"

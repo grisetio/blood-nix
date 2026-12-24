@@ -11,6 +11,7 @@ from grammars import load_language
 import tree_sitter
 
 SKIPPED_DIRECTORIES = frozenset({".direnv", ".git", ".run", ".work", "__pycache__", "fixtures"})
+SKIPPED_FILES = frozenset({".git"})
 PROSE_SUFFIXES = frozenset({".json", ".lock", ".md"})
 BINARY_SUFFIXES = frozenset({".gif"})
 PROSE_NAMES = frozenset({".editorconfig", ".gitignore", "LICENSE"})
@@ -76,7 +77,7 @@ def source_files(root: Path) -> list[Path]:
     files: list[Path] = []
     for directory, names, entries in os.walk(root):
         names[:] = sorted(name for name in names if name not in SKIPPED_DIRECTORIES)
-        paths = (Path(directory, entry) for entry in entries)
+        paths = (Path(directory, entry) for entry in entries if entry not in SKIPPED_FILES)
         files.extend(path for path in paths if path.is_file() and not path.is_symlink())
     return sorted(files)
 
