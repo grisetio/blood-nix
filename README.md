@@ -39,7 +39,7 @@ nix develop
 blood test
 ```
 
-The templates are `app` (the default), `lib`, and `workspace`. Each has a `flake.nix`, tests, and a dev shell.
+The templates are `app` (the default), `lib`, and `workspace`. Each has a `flake.nix`, tests, a dev shell, and an `AGENTS.md` for coding agents.
 
 Add it to a flake:
 
@@ -69,6 +69,9 @@ Add it to a flake:
 |---|---|
 | `packages.<system>.default`, `blood` | `blood`, `blood-dev`, and the precompiled standard library |
 | `packages.<system>.blood-skill` | Upstream's agent skill, extracted from the release |
+| `packages.<system>.blood-skill-nix` | The same skill, changed for Blood installed with Nix |
+| `packages.<system>.blood-nvim` | Neovim plugin with filetype detection, Tree-sitter highlighting, and the language server |
+| `packages.<system>.blood-vscode` | VS Code extension `anomalyco.blood`, for syntax highlighting |
 | `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
 | `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
 | `legacyPackages.<system>.blood_0_0_22` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
@@ -76,9 +79,9 @@ Add it to a flake:
 | `lib.<system>.buildBloodPackage` | Offline builder for Blood packages, with the compiler the project pins |
 | `lib.<system>.mkDevShell` | Dev shell with the compiler the project pins |
 | `lib.<system>.selectBlood` | The Blood package a project pins |
-| `overlays.default` | `blood`, `blood-skill`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_22` style attributes |
+| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-vscode`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_22` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
-| `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill |
+| `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill and editor support |
 | `devShells.<system>.default` | The default Blood release, Git, and LLD, plus Clang on Linux |
 | `templates.{app,lib,workspace}` | Starter projects |
 
@@ -270,9 +273,35 @@ The Home Manager module can also install the agent skill:
 | `antigravity` | `.gemini/antigravity/skills/blood` |
 | `opencode` | `.config/opencode/skills/blood` |
 
-The module installs `blood.skill`, which removes upstream's `## Install` section, prepends a `## Nix` section pointing at `github:grisetio/blood-nix`, and adds `references/nix.md`. `packages.<system>.blood-skill` holds the original.
+The module installs `blood.skill`, which removes upstream's `## Install` section, prepends a `## Nix` section pointing at `github:grisetio/blood-nix`, and adds `references/nix.md`. For the default release, that is `packages.<system>.blood-skill-nix`. `packages.<system>.blood-skill` holds the original.
 
-Every module has a `package` option. On Linux, each one also installs LLD.
+Every module has `package` and `extraPackages` options. On Linux, each one also installs LLD.
+
+### Editors
+
+The Home Manager module can add Blood support to editors that Home Manager manages:
+
+```nix
+{
+  programs.neovim.enable = true;
+  programs.blood = {
+    enable = true;
+    editors.neovim.enable = true;
+  };
+}
+```
+
+| `editors` | Needs | What it adds |
+|---|---|---|
+| `neovim` | `programs.neovim.enable` | Filetype detection, Tree-sitter highlighting, and the language server |
+| `vscode` | `programs.vscode.enable` | Syntax highlighting, in the profile that `editors.vscode.profile` names. Upstream's extension has no language server yet. |
+| `helix` | `programs.helix.enable` | Tree-sitter highlighting, indentation, and the language server |
+
+Neovim and Helix run `blood lsp` with the `blood` on your `PATH`. Start the editor in a project's dev shell to use the compiler that the project pins.
+
+Highlighting and the language server need Neovim 0.11 or later. To turn the language server off in Neovim, set `vim.g.blood_lsp = false` in `init.lua`.
+
+Without Home Manager, add `packages.<system>.blood-nvim` to your Neovim plugins, or `packages.<system>.blood-vscode` to your VS Code extensions.
 
 ## How the wrapper behaves
 

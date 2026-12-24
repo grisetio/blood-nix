@@ -26,6 +26,7 @@ mkShellNoCC {
     bash = tree-sitter-grammars.tree-sitter-bash;
     blood = tree-sitter-blood;
     just = tree-sitter-grammars.tree-sitter-just;
+    lua = tree-sitter-grammars.tree-sitter-lua;
     nix = tree-sitter-grammars.tree-sitter-nix;
     python = tree-sitter-grammars.tree-sitter-python;
     yaml = tree-sitter-grammars.tree-sitter-yaml;

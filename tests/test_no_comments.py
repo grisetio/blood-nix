@@ -14,6 +14,7 @@ CLEAN = {
     ".envrc": "use flake\n",
     "Justfile": 'url := "https://example.com/#x"\n\nbuild:\n    #!/usr/bin/env bash\n    echo "# text"\n',
     "a.blood": 'namespace a\n\npub fn url() -> str {\n    "https://example.com"\n}\n',
+    "a.lua": 'local text = "-- text"\nreturn #text\n',
     "a.nix": '{url = "https://example.com/#x"; script = "\'\'${1}"; text = \'\'\n  #!/bin/sh\n  echo "$#"\n\'\';}\n',
     "a.py": '#!/usr/bin/env python3\nCOLOR = "#fff"\n',
     "a.sh": '#!/usr/bin/env bash\necho "${#1} # text"\n',
@@ -28,10 +29,12 @@ COMMENTS = {
     ".envrc": ("use flake\n# note\n", 2),
     "Justfile": ("# note\nbuild:\n    echo\n", 1),
     "a.blood": ("namespace a\n\n/// note\npub fn a() {}\n", 3),
+    "a.lua": ("local a = 1\n-- note\nreturn a\n", 2),
     "a.nix": ("{\n  a = 1; # note\n}\n", 2),
     "a.py": ("a = 1\n\nb = 2  # note\n", 3),
     "a.sh": ("#!/bin/sh\necho x # note\n", 2),
     "a.yml": ("a: 1\nb: 2 # note\n", 2),
+    "block.lua": ("return 1 --[[ note ]]\n", 1),
     "block.nix": ("/* note */ {}\n", 1),
     "embedded.nix": ("{\n  script = ''\n    # note\n    echo\n  '';\n}\n", 3),
     "embedded.yml": ("run: |\n  echo\n  # note\n", 3),
@@ -64,9 +67,9 @@ class NoCommentsTest(unittest.TestCase):
                 self.assertTrue(hits[0].startswith(f"{name}:{line}: "), errors)
 
     def test_rejects_file_types_it_cannot_scan(self) -> None:
-        status, errors = self.scan({"a.lua": "-- note\n"})
+        status, errors = self.scan({"a.c": "// note\n"})
         self.assertEqual(status, 1)
-        self.assertIn("a.lua: no comment grammar is registered", errors)
+        self.assertIn("a.c: no comment grammar is registered", errors)
 
     def test_skips_git_worktree_file(self) -> None:
         status, errors = self.scan({".git": "gitdir: /tmp/main/.git/worktrees/branch\n", "a.py": "x = 1\n"})

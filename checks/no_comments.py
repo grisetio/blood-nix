@@ -18,6 +18,7 @@ PROSE_NAMES = frozenset({".editorconfig", ".gitignore", "LICENSE"})
 GRAMMAR_BY_NAME = {".envrc": "bash", "Justfile": "just"}
 GRAMMAR_BY_SUFFIX = {
     ".blood": "blood",
+    ".lua": "lua",
     ".nix": "nix",
     ".py": "python",
     ".sh": "bash",

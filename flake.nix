@@ -13,10 +13,10 @@
     bloodPackages = pkgs: import ./pkgs {inherit lib pkgs;};
   in {
     packages = forAllSystems (pkgs: let
-      inherit (bloodPackages pkgs) blood blood-skill tree-sitter-blood update;
+      packages = bloodPackages pkgs;
     in {
-      inherit blood blood-skill tree-sitter-blood update;
-      default = blood;
+      inherit (packages) blood blood-nvim blood-skill blood-skill-nix blood-vscode tree-sitter-blood update;
+      default = packages.blood;
     });
 
     legacyPackages = forAllSystems (pkgs: let
@@ -42,9 +42,12 @@
     });
 
     overlays.default = final: _prev: let
-      inherit (bloodPackages final) blood blood-skill bloodByAttribute bloodReleases buildBloodPackage tree-sitter-blood;
+      packages = bloodPackages final;
     in
-      bloodByAttribute // {inherit blood blood-skill bloodReleases buildBloodPackage tree-sitter-blood;};
+      packages.bloodByAttribute
+      // {
+        inherit (packages) blood blood-nvim blood-skill blood-skill-nix blood-vscode bloodReleases buildBloodPackage tree-sitter-blood;
+      };
 
     nixosModules.default = lib.modules.importApply ./modules/system.nix self;
     darwinModules.default = lib.modules.importApply ./modules/system.nix self;

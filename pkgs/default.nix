@@ -20,12 +20,15 @@
   attributeName = version: "blood_${lib.replaceStrings ["." "-"] ["_" "_"] version}";
   bloodReleases = lib.mapAttrs packageRelease pins.releases;
   blood = bloodReleases.${pins.default};
+  tree-sitter-blood = callPackage ./tree-sitter-blood {};
 in {
-  inherit blood bloodReleases selectBlood;
+  inherit blood bloodReleases selectBlood tree-sitter-blood;
   buildBloodPackage = callPackage ./build-blood-package {inherit selectBlood;};
   mkDevShell = callPackage ./dev-shell.nix {inherit selectBlood;};
+  blood-nvim = callPackage ./blood-nvim {inherit tree-sitter-blood;};
   blood-skill = blood.rawSkill;
+  blood-skill-nix = blood.skill;
+  blood-vscode = callPackage ./blood-vscode {};
   bloodByAttribute = lib.mapAttrs' (version: lib.nameValuePair (attributeName version)) bloodReleases;
-  tree-sitter-blood = callPackage ./tree-sitter-blood {};
   update = callPackage ./update {};
 }
