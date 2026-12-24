@@ -32,6 +32,15 @@ DISPATCH = '/// Older than `OLDEST_CHECKOUT_PIN`.\npub const OLDEST_CHECKOUT_PIN
 SEED = {"tag": "v1.2.2", "sha256": {"linux-x86_64": "a" * 64, "macos-arm64": "b" * 64, "windows-x86_64": "c" * 64}}
 OLD_RELEASE = {"commit": "0" * 40, "commitObject": "", "sourceHash": "sha256-old", "platforms": {}}
 OLD_PINS = {"default": "1.2.2", "oldestPin": "1.1.0", "releases": {"1.2.2": OLD_RELEASE, "1.10.0": OLD_RELEASE}}
+README_PROJECT_VERSION = re.compile(r'version = "0\.1\.0";')
+README_VERSION_MENTION = re.compile(
+    r"(?<![0-9A-Za-z._-])v?(" + bump.VERSION.pattern + r")(?![0-9A-Za-z-]|(?:\.[0-9A-Za-z]))",
+    re.ASCII,
+)
+
+
+def readme_versions(text: str) -> set[str]:
+    return set(README_VERSION_MENTION.findall(README_PROJECT_VERSION.sub("", text)))
 
 
 def attestation(
@@ -474,6 +483,37 @@ class CommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(bump.BumpError, "pass --pin"):
             bump.find_pin(Path(directory).resolve())
 
+    def test_updates_readme_versions_when_promoting_default(self) -> None:
+        readme = self.root / "README.md"
+        readme.write_text(
+            'from `v0.0.19` on\nblood_1_2_2\nbloodReleases."1.2.2"\njust bump 1.2.2\njust bump --no-default 1.2.2\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(self.run_command()[0], 0)
+        self.assertEqual(
+            readme.read_text(encoding="utf-8"),
+            'from `v1.2.2` on\nblood_1_2_3\nbloodReleases."1.2.3"\njust bump 1.2.3\njust bump --no-default 1.2.3\n',
+        )
+
+    def test_leaves_readme_alone_when_no_default_keeps_default_and_earliest(self) -> None:
+        readme = self.root / "README.md"
+        synced = 'from `v1.2.2` on\nblood_1_2_2\nbloodReleases."1.2.2"\njust bump 1.2.2\n'
+        readme.write_text(synced, encoding="utf-8")
+        before = readme.stat().st_mtime_ns
+        self.assertEqual(self.run_command("--no-default", VERSION)[0], 0)
+        self.assertEqual(readme.read_text(encoding="utf-8"), synced)
+        self.assertEqual(readme.stat().st_mtime_ns, before)
+
+    def test_repairs_drifted_readme_even_when_pin_is_already_current(self) -> None:
+        self.assertEqual(self.run_command()[0], 0)
+        readme = self.root / "README.md"
+        readme.write_text('from `v1.2.2` on\nblood_1_2_2\nbloodReleases."1.2.2"\njust bump 1.2.2\n', encoding="utf-8")
+        self.assertEqual(self.run_command()[0], 0)
+        self.assertEqual(
+            readme.read_text(encoding="utf-8"),
+            'from `v1.2.2` on\nblood_1_2_3\nbloodReleases."1.2.3"\njust bump 1.2.3\n',
+        )
+
 
 class RepositoryPinTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -523,6 +563,38 @@ class RepositoryPinTest(unittest.TestCase):
                     self.assert_sha256(digest)
                     if seed["version"] in self.releases:
                         self.assertEqual(digest, self.releases[seed["version"]]["platforms"][system]["hash"])
+
+    def test_readme_matches_the_default_and_earliest_releases(self) -> None:
+        root = SCRIPT.parents[2]
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        default = self.pins["default"]
+        earliest = next(iter(self.releases))
+        for pattern in (
+            bump.README_ATTRIBUTE,
+            bump.README_RELEASE_KEY,
+            bump.README_BUMP_COMMAND,
+            bump.README_EARLIEST_RELEASE,
+        ):
+            with self.subTest(pattern=pattern.pattern):
+                self.assertRegex(readme, pattern)
+        self.assertEqual(readme, bump.sync_readme(readme, default, earliest))
+        self.assertIn("raw.githubusercontent.com%2Fgrisetio%2Fblood-nix%2Fmain%2Fpkgs%2Freleases.json", readme)
+        self.assertIn("query=%24.default", readme)
+        self.assertFalse((root / "assets/blood-nix.gif").exists())
+        self.assertNotIn('src="assets/', readme)
+        for asset in ("blood-nix.gif", "blood-nix-wordmark-dark.svg", "blood-nix-wordmark-light.svg"):
+            self.assertIn(f"https://raw.githubusercontent.com/grisetio/blood-nix/assets/{asset}", readme)
+        self.assertLessEqual(readme_versions(readme), {default, earliest})
+
+    def test_readme_version_scanner_catches_v_prefixes_and_handles_prereleases(self) -> None:
+        self.assertEqual(readme_versions('Try Blood v0.0.21.\nversion = "0.1.0";\n'), {"0.0.21"})
+        self.assertEqual(readme_versions("Blood 0.1.0\n"), {"0.1.0"})
+        synced = bump.sync_readme(
+            'from `v0.0.19` on\nblood_0_0_22\nbloodReleases."0.0.22"\njust bump 0.0.22\n',
+            "1.0.0-rc.1",
+            "0.0.19",
+        )
+        self.assertEqual(readme_versions(synced), {"1.0.0-rc.1", "0.0.19"})
 
 
 class PlanUpdatesTest(unittest.TestCase):
