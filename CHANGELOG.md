@@ -4,6 +4,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- Native builds on macOS use Nix's Clang and Apple SDK by default, so programs link without Xcode. `BLOOD_CC`, `SDKROOT` and `DEVELOPER_DIR` still win.
+- Native builds on Linux no longer use a `clang` from `PATH`. Set `BLOOD_CC` to choose another compiler.
+
+### Fixed
+
+- C sources in external packages can include glibc and Linux kernel headers.
+
 ## 0.1.0 - 2026-12-23
 
 ### Added

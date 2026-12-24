@@ -5,20 +5,24 @@
   clang,
   lld,
   runCommand,
+  runtimeShell,
   stdenv,
 }: let
   inherit (stdenv.hostPlatform) isDarwin isLinux;
-  inherit (blood) version;
+  inherit (blood) cc version;
   selfUpdating = blood.override {allowSelfUpdate = true;};
   customHint = blood.override {updateHint = "run it's-custom \"now\" & here";};
+  nativeSDK = lib.optionalString isDarwin apple-sdk.sdkroot;
+  wasmCC =
+    if isDarwin
+    then clang.cc
+    else cc;
 in
-  runCommand "blood-packaging-check" {
-    buildInputs = lib.optionals isDarwin [apple-sdk];
-  } ''
+  runCommand "blood-packaging-check" {} ''
     export HOME="$TMPDIR/home" BLOOD_OFFLINE=1
     mkdir -p "$HOME"
     cd "$TMPDIR"
-    PATH="${blood}/bin:$PATH${lib.optionalString isDarwin ":${lib.makeBinPath [clang]}"}"
+    PATH="${blood}/bin:$PATH"
 
     fail() {
       printf '%s: status %s\n' "$1" "$status" >&2
@@ -85,6 +89,32 @@ in
     expect_fail 2 "toolchain 99.0.0 is not installed" ${selfUpdating}/bin/blood toolchain default 99.0.0
     expect_fail 2 "unrecognized subcommand 'update'" ${selfUpdating}/bin/blood-dev update
 
+    mkdir "$TMPDIR/probe"
+    substitute ${blood}/bin/blood "$TMPDIR/probe/wrapper" --replace-fail ${blood.unwrapped}/libexec/blood "$TMPDIR/probe"
+    printf '#!%s\necho "cc=''${BLOOD_CC-} sdk=''${SDKROOT-} hardening=''${NIX_HARDENING_ENABLE-default}"\n' ${runtimeShell} >"$TMPDIR/probe/blood"
+    chmod +x "$TMPDIR/probe/wrapper" "$TMPDIR/probe/blood"
+    toolchain() {
+      expected="$1"
+      shift
+      capture env -i "$@"
+      if [ "$(cat "$TMPDIR/log")" != "$expected" ]; then
+        fail "expected '$expected': $*"
+      fi
+    }
+    wrapper="$TMPDIR/probe/wrapper"
+    toolchain "cc=${cc}/bin/clang sdk=${nativeSDK} hardening=default" "$wrapper" build
+    toolchain "cc=/my/clang sdk=${nativeSDK} hardening=default" BLOOD_CC=/my/clang "$wrapper" build
+    toolchain "cc=${cc}/bin/clang sdk=/my/sdk hardening=default" SDKROOT=/my/sdk "$wrapper" build
+    toolchain "cc=${cc}/bin/clang sdk= hardening=default" DEVELOPER_DIR=/my/xcode "$wrapper" build
+    for target in wasm32 wasm32-unknown-unknown wasi; do
+      toolchain "cc=${wasmCC}/bin/clang sdk=${nativeSDK} hardening=" "$wrapper" build --target "$target"
+    done
+    toolchain "cc=/my/clang sdk=${nativeSDK} hardening=" BLOOD_CC=/my/clang "$wrapper" build --target=wasm32
+    for target in android-arm64 ios-arm64 maccatalyst-arm64 tvos-arm64 visionos-sim-arm64 arm64-apple-xros1.0 watchos-arm64; do
+      toolchain "cc= sdk= hardening=default" "$wrapper" build --target "$target"
+      toolchain "cc= sdk= hardening=default" "$wrapper" build --target="$target"
+    done
+
     succeeds blood new hello
     cd hello
     succeeds blood check
@@ -98,11 +128,19 @@ in
     uncached() {
       rm -rf .blood "$TMPDIR/uncached"
       mkdir "$TMPDIR/uncached"
-      succeeds env HOME="$TMPDIR/uncached" PATH="${blood}/bin" "$@" -o "$TMPDIR/uncached.wasm"
+      succeeds env -i HOME="$TMPDIR/uncached" TMPDIR="$TMPDIR" PATH="${blood}/bin" "$@"
+    }
+    uncached blood build -o "$TMPDIR/uncached-bin"
+    test "$("$TMPDIR/uncached-bin")" = "hello from hello"
+    if grep -Eq 'nix-wrapped compiler|overriding' "$TMPDIR/log"; then
+      fail "expected the default compiler to accept Blood's target quietly"
+    fi
+    uncached_wasm() {
+      uncached "$@" -o "$TMPDIR/uncached.wasm"
       cmp "$TMPDIR/hello.wasm" "$TMPDIR/uncached.wasm"
     }
-    uncached blood build --target=wasm32
-    uncached NIX_CC_WRAPPER_TARGET_HOST_${clang.suffixSalt}=1 NIX_HARDENING_ENABLE=zerocallusedregs blood build --target wasm32
+    uncached_wasm blood build --target=wasm32
+    uncached_wasm NIX_CC_WRAPPER_TARGET_HOST_${clang.suffixSalt}=1 NIX_HARDENING_ENABLE=zerocallusedregs blood build --target wasm32
     succeeds blood test --update
     succeeds blood pkg update
     succeeds blood toolchain use 99.0.0

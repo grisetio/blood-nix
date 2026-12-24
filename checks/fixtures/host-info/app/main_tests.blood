@@ -1,0 +1,15 @@
+namespace host_info_app
+
+extern service ZlibHeader {
+    fn version() -> u64 = "zlib_header_version";
+}
+
+test "an external package's C source reads system headers" {
+    let size = provide { host_info.Host } { host_info.Host.page_size() }
+    assert size >= 4096
+}
+
+test "this package's C source reads a header from buildInputs" {
+    let version = provide { ZlibHeader } { ZlibHeader.version() }
+    assert version >= 0x1200
+}

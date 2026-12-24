@@ -181,11 +181,12 @@ Every module has a `package` option. On Linux, each one also installs LLD.
 
 - **Updates come from Nix.** `blood update`, `blood toolchain install` and `blood toolchain default` exit with status 2 and say what to do instead.
 - **The installed compiler runs.** `BLOOD_TOOLCHAIN` defaults to `local`, so a project's `toolchain:` pin does not download another compiler. Set `BLOOD_TOOLCHAIN` to choose one yourself.
-- **Tools are there when you need them.** LLD (and Clang on Linux) follow your own `PATH`, so your versions win. `BLOOD_GIT` defaults to Nix's `git` so `blood pkg` does not hit macOS's `/usr/bin/git` shim inside sandboxed builds; set `BLOOD_GIT` to an absolute path to use a different Git.
-- **The right Clang is used.** On Linux, `BLOOD_CC` defaults to Nix's wrapped `clang`, because Blood would otherwise prefer an unwrapped `clang-NN` that cannot find glibc. Android targets keep Blood's own NDK lookup.
-- **WebAssembly builds work.** For WebAssembly targets on macOS, `BLOOD_CC` defaults to LLVM's Clang, because Apple's cannot emit WebAssembly. Nix's hardening flags are off for these targets, because Clang rejects some of them.
-
-If you set `BLOOD_CC`, the wrapper leaves it alone. Native builds on macOS use the Clang on your `PATH`, such as the one in the Xcode command line tools.
+- **Tools are there when you need them.** LLD follows your own `PATH`, so your version wins. `BLOOD_GIT` defaults to Nix's `git` so `blood pkg` does not hit macOS's `/usr/bin/git` shim inside sandboxed builds; set `BLOOD_GIT` to an absolute path to use a different Git.
+- **The right Clang is used.** `BLOOD_CC` defaults to Nix's wrapped `clang`, so programs build without a system compiler. A `clang` on your `PATH` is not used. To use another one, set `BLOOD_CC`.
+- **macOS programs link without Xcode.** `SDKROOT` defaults to Nix's Apple SDK. If you set `SDKROOT` or `DEVELOPER_DIR`, your choice wins. Blood still calls Apple's own tools for static libraries, and for dynamic libraries built without LTO, so those need the Xcode command line tools.
+- **C sources in external packages compile on Linux.** Blood lets an external package's C sources read only the package's own files and the headers beside the compiler. The default Clang therefore carries the glibc and Linux kernel headers. Blood still refuses headers from `buildInputs` in an external package ([anomalyco/blood#1775](https://github.com/anomalyco/blood/issues/1775)). C sources in your own package can use them.
+- **WebAssembly builds work.** For WebAssembly targets on macOS, `BLOOD_CC` defaults to LLVM's unwrapped Clang, because the wrapped one is set up for macOS programs. Nix's hardening flags are off for these targets, because Clang rejects some of them.
+- **Android and iOS builds use their own toolchains.** For Android, iOS, Mac Catalyst, tvOS, visionOS and watchOS targets, the wrapper sets neither `BLOOD_CC` nor `SDKROOT`, so Blood finds the Android NDK or Xcode itself.
 
 Override the package to change the update policy:
 

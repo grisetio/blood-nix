@@ -7,6 +7,7 @@ update_hint=@updateHint@
 fallback_path="@fallbackPath@"
 default_git="@git@"
 default_cc="@defaultCC@"
+default_sdk="@defaultSDK@"
 wasm_cc="@wasmCC@"
 
 args=("$@")
@@ -85,7 +86,7 @@ collect_targets "$@"
 cc="$default_cc"
 for target in "${targets[@]}"; do
   case "$target" in
-    *android*)
+    *android* | *ios* | *maccatalyst* | *tvos* | *visionos* | *xros* | *watchos*)
       cc=
       ;;
     wasm* | wasi*)
@@ -94,8 +95,11 @@ for target in "${targets[@]}"; do
       ;;
   esac
 done
-if [[ -n "$cc" && -z "${BLOOD_CC:-}" ]]; then
-  export BLOOD_CC="$cc"
+if [[ -n "$cc" ]]; then
+  export BLOOD_CC="${BLOOD_CC:-$cc}"
+  if [[ -n "$default_sdk" && -z "${SDKROOT:-}${DEVELOPER_DIR:-}" ]]; then
+    export SDKROOT="$default_sdk"
+  fi
 fi
 export PATH="${PATH:+$PATH:}$fallback_path"
 export BLOOD_GIT="${BLOOD_GIT:-$default_git}"

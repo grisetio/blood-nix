@@ -130,6 +130,7 @@
     } ''
       export HOME="$TMPDIR"
       mkdir -p "$TMPDIR/work/pkg/greeting"
+      cp -r --no-preserve=mode ${./fixtures/host-info/lib} "$TMPDIR/work/pkg/host_info"
       cp ${../templates/lib}/package.blood ${../templates/lib}/lib.blood "$TMPDIR/work/pkg/greeting/"
       echo 'Workspace { members: ["pkg/*"] }' >"$TMPDIR/work/workspace.blood"
       cd "$TMPDIR/work"
@@ -142,23 +143,27 @@
       printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n' >"$out/config"
     '';
   officialRepositoryUrl = "file://${officialRepository}";
-  lockedOfficialApp =
-    runCommand "blood-locked-official-app" {
+  lockAgainstOfficial = pname: src:
+    runCommand "blood-${pname}-source" {
       nativeBuildInputs = [blood];
       BLOOD_PKG_OFFICIAL_REPO = officialRepositoryUrl;
     } ''
       export HOME="$TMPDIR"
-      cp -r --no-preserve=mode ${../templates/workspace/app} "$out"
+      cp -r --no-preserve=mode ${src} "$out"
       cd "$out"
-      substituteInPlace package.blood --replace-fail 'name: "greeting"' 'name: "greeting", source: .Blood'
+      substituteInPlace package.blood --replace-fail 'Dep {' 'Dep { source: .Blood,'
       BLOOD_PKG_CACHE="$TMPDIR/cache" blood pkg lock
       rm -rf .blood
     '';
-  officialDependent =
+  buildAgainstOfficial = {
+    pname,
+    src,
+    buildInputs ? [],
+  }:
     (buildBloodPackage {
-      pname = "locked-official-app";
+      inherit pname buildInputs;
       version = "0.1.0";
-      src = lockedOfficialApp;
+      src = lockAgainstOfficial pname src;
       depsHash = lib.fakeHash;
       env.BLOOD_PKG_OFFICIAL_REPO = officialRepositoryUrl;
     })
@@ -169,6 +174,15 @@
         outputHashMode = null;
       });
     });
+  officialDependent = buildAgainstOfficial {
+    pname = "locked-official-app";
+    src = ../templates/workspace/app;
+  };
+  externalCSource = buildAgainstOfficial {
+    pname = "host-info-app";
+    src = ./fixtures/host-info/app;
+    buildInputs = [zlib];
+  };
   missingDepsHash = testers.testBuildFailure (buildBloodPackage {
     pname = "missing-deps-hash";
     version = "0.1.0";
@@ -183,6 +197,7 @@ in
     test "$(${development}/bin/app-dev)" = "hello, app"
     test "$(${lib.getExe dependent})" = "hello, workspace"
     test "$(${lib.getExe officialDependent})" = "hello, workspace"
+    test "$(${lib.getExe externalCSource})" = "$(python3 -I -c 'import resource; print(resource.getpagesize())')"
     test "$(${lib.getExe linked})" = "$((0xcbf43926))"
     ${lib.optionalString isLinux ''test "$(${linkedInDevShell})" = "$((0xcbf43926))"''}
 
