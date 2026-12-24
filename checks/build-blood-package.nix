@@ -1,6 +1,9 @@
 {
   lib,
+  b3sum,
   blood,
+  buildBloodPackage,
+  callPackage,
   devShell,
   git,
   python3,
@@ -10,8 +13,8 @@
   wasmtime,
   zlib,
 }: let
-  inherit (blood) buildBloodPackage;
   inherit (stdenv.hostPlatform) isLinux;
+  inherit (import ../pkgs/lock.nix {inherit lib;}) officialUrl;
   sharedExtension = stdenv.hostPlatform.extensions.sharedLibrary;
 
   app = {
@@ -77,15 +80,16 @@
       '';
     }));
 
+  commitDates = {
+    GIT_AUTHOR_DATE = "2000-01-01T00:00:00Z";
+    GIT_COMMITTER_DATE = "2000-01-01T00:00:00Z";
+  };
   gitFixture =
     runCommand "blood-git-fixture" {
       nativeBuildInputs = [git];
       outputHashMode = "recursive";
       outputHash = "sha256-Zmgi8gvjkruS58MTrKtaAhRzZpqn1vt4cMXofyfdn74=";
-      env = {
-        GIT_AUTHOR_DATE = "2000-01-01T00:00:00Z";
-        GIT_COMMITTER_DATE = "2000-01-01T00:00:00Z";
-      };
+      env = commitDates;
     } ''
       export HOME="$TMPDIR"
       mkdir -p "$TMPDIR/work"
@@ -123,10 +127,7 @@
   officialRepository =
     runCommand "blood-official-repository" {
       nativeBuildInputs = [git];
-      env = {
-        GIT_AUTHOR_DATE = "2000-01-01T00:00:00Z";
-        GIT_COMMITTER_DATE = "2000-01-01T00:00:00Z";
-      };
+      env = commitDates;
     } ''
       export HOME="$TMPDIR"
       mkdir -p "$TMPDIR/work/pkg/greeting"
@@ -183,11 +184,156 @@
     src = ./fixtures/host-info/app;
     buildInputs = [zlib];
   };
-  missingDepsHash = testers.testBuildFailure (buildBloodPackage {
-    pname = "missing-deps-hash";
+  unreadableLock = testers.testBuildFailure (buildBloodPackage {
+    pname = "unreadable-lock";
     version = "0.1.0";
     src = lockedGitApp;
   });
+
+  officialProject = ./fixtures/projects/lock-pin;
+  buildLocked = release: args:
+    buildBloodPackage ({
+        version = "0.1.0";
+        src = officialProject;
+        allowOldToolchain = lib.versionOlder release blood.oldestPin;
+      }
+      // args);
+  lockedOfficial = buildLocked "0.0.21" {pname = "locked-official";};
+  redirectedOfficial = buildLocked "0.0.21" {
+    pname = "redirected-official";
+    env.BLOOD_PKG_OFFICIAL_REPO = "https://example.com/blood.git";
+  };
+  redirectedToolchain = buildLocked "0.0.21" {
+    pname = "redirected-toolchain";
+    env = {
+      BLOOD_PKG_OFFICIAL_REPO = "";
+      BLOOD_TOOLCHAIN_REPO = "example/blood";
+    };
+  };
+  generatedSource = buildLocked "0.0.22" {
+    pname = "generated-source";
+    src = runCommand "blood-generated-source" {} ''cp -r ${officialProject} "$out"'';
+    lockFile = ./fixtures/locks/official-packages.lock;
+  };
+  tamperedHash =
+    testers.testBuildFailure
+    (buildLocked "0.0.21" {
+      pname = "tampered-hash";
+      lockFile = builtins.toFile "package.lock" (
+        builtins.replaceStrings ["blake3:8000551f"] ["blake3:8000551e"] (builtins.readFile (officialProject + "/package.lock"))
+      );
+    }).bloodDeps;
+
+  makeOfflineDeps = callPackage ../pkgs/build-blood-package/offline-deps.nix;
+  defaultReleaseSource =
+    runCommand "blood-default-release-source" {
+      nativeBuildInputs = [b3sum blood git];
+      inherit (blood) commitObject;
+    } ''
+      export HOME="$TMPDIR" BLOOD_PKG_CACHE="$TMPDIR/cache"
+      { printf 'commit\0'; printf %s "$commitObject" | base64 -d; } >"$TMPDIR/commit"
+      bash ${../pkgs/build-blood-package/git-mirror.sh} ${officialUrl} ${blood.commit} ${blood.source} "$TMPDIR/commit" refs/tags/v${blood.version}
+      git --git-dir="$(echo "$BLOOD_PKG_CACHE"/git/*.git)" fsck --connectivity-only
+      cp -r --no-preserve=mode ${officialProject} "$out"
+      cd "$out"
+      rm package.lock
+      blood pkg lock --offline
+      rm -rf .blood
+    '';
+  defaultRelease =
+    (buildBloodPackage {
+      pname = "default-release";
+      version = "0.1.0";
+      src = defaultReleaseSource;
+    })
+    .overrideAttrs {
+      bloodDeps = makeOfflineDeps {} {
+        name = "default-release-blood-deps";
+        src = defaultReleaseSource;
+        dontFixup = true;
+        compiler = blood;
+        lock = {
+          file = "package.lock";
+          deps = [
+            {
+              name = "md";
+              url = officialUrl;
+              ref = "refs/tags/v${blood.version}";
+              inherit (blood) commit;
+            }
+          ];
+        };
+      };
+    };
+
+  gitPackages =
+    runCommand "blood-git-packages" {
+      nativeBuildInputs = [git];
+      env = commitDates;
+    } ''
+      export HOME="$TMPDIR" GIT_DIR="$out"
+      git config --global user.name fixture
+      git config --global user.email fixture@invalid
+      git init --quiet --bare --template= --initial-branch=main
+      cp -r --no-preserve=mode ${./fixtures/git-deps/repository} work
+      cd work
+      export GIT_WORK_TREE="$PWD"
+      printf 'one\r\ntwo\n' >mixed-line-endings.txt
+      printf '$Id: expanded$\n' >keyword.txt
+      echo ignored >ignored.log
+      ln -s keyword.txt link
+      install -m755 /dev/null script
+      git add mixed-line-endings.txt keyword.txt ignored.log link script packages/greeting
+      printf '* text=auto\nkeyword.txt ident\n' >.gitattributes
+      echo '*.log' >.gitignore
+      git add .gitattributes .gitignore
+      git commit --quiet --message=greeting
+      git tag --annotate --message=greeting v0.1.0
+      git add packages/farewell
+      git commit --quiet --message=farewell
+    '';
+  fetchGitSource = callPackage ../pkgs/build-blood-package/fetch-git-source.nix {};
+  gitPackagesAt = revision:
+    runCommand "blood-git-packages-tree" {nativeBuildInputs = [git];} ''
+      cp -r --no-preserve=mode ${gitPackages} repository
+      cd repository
+      mkdir info "$out"
+      echo '* -text -ident' >info/attributes
+      git archive ${revision} | tar -x -C "$out"
+    '';
+  fetchFromFixture = {
+    commit,
+    tags,
+    ...
+  }: {
+    tree = gitPackagesAt commit;
+    inherit (fetchGitSource {
+      inherit commit tags;
+      url = "file://${gitPackages}";
+    }) commitObject;
+  };
+  buildGitDependent = pname: fetchGitSource:
+    buildBloodPackage.override {offlineDeps = makeOfflineDeps {inherit fetchGitSource;};} {
+      inherit pname;
+      version = "0.1.0";
+      src = ./fixtures/git-deps/project;
+      entry = "app.main";
+    };
+  gitDependent = buildGitDependent "git-dependent" fetchFromFixture;
+  incompleteTree =
+    testers.testBuildFailure
+    (buildGitDependent "incomplete-tree" (source: fetchFromFixture source // {tree = gitPackagesAt "v0.1.0";})).bloodDeps;
+  movedTag =
+    testers.testBuildFailure
+    ((fetchGitSource {
+        url = "file://${gitPackages}";
+        commit = "0123456789abcdef0123456789abcdef01234567";
+        tags = ["refs/tags/v0.1.0"];
+      }).commitObject.overrideAttrs {
+        outputHash = null;
+        outputHashAlgo = null;
+        outputHashMode = null;
+      });
 in
   runCommand "build-blood-package-check" {
     nativeBuildInputs = [python3 wasmtime];
@@ -209,7 +355,16 @@ in
       ${cdylib}/lib/libexports${sharedExtension}
     grep -Fq 'passed=0 failed=1' ${failingTest}/testBuildFailure.log
     grep -Fq 'lint[unused_local]' ${failingLint}/testBuildFailure.log
-    grep -Fq 'Set depsHash = lib.fakeHash' ${missingDepsHash}/testBuildFailure.log
+    grep -Fq 'Set lockFile = ./package.lock' ${unreadableLock}/testBuildFailure.log
+    test ${lockedOfficial.blood.version} = 0.0.21
+    test ${generatedSource.blood.version} = 0.0.22
+    for app in ${lib.concatMapStringsSep " " lib.getExe [lockedOfficial redirectedOfficial redirectedToolchain generatedSource defaultRelease]}; do
+      test "$("$app")" = '<h1 id="locked">Locked</h1>'
+    done
+    test "$(${lib.getExe gitDependent})" = "hello and goodbye 33"
+    grep -Fq 'package hash mismatch before parse: md' ${tamperedHash}/testBuildFailure.log
+    grep -Fq "the fetched files differ from the commit's tree" ${incompleteTree}/testBuildFailure.log
+    grep -Fq 'package.lock says refs/tags/v0.1.0' ${movedTag}/testBuildFailure.log
     test "$(head -c 7 ${staticlib}/lib/libexports.a)" = '!<arch>'
     touch "$out"
   ''

@@ -1,0 +1,13 @@
+Package {
+    name: "app"
+    version: "0.1.0"
+    entry: "app.main"
+    deps: [
+        Dep { name: "farewell", source: .Git { url: "https://example.com/packages.git", rev: "3aad5c75f0d4b756722ea9180b97f3357462fc13", path: "packages/farewell" } }
+        Dep { name: "greeting", source: .Git { url: "https://example.com/packages.git", tag: "v0.1.0", path: "packages/greeting" } }
+    ]
+    ffi: Ffi {
+        symbols: ["exclamation_mark"]
+        common: Link { c_sources: ["punctuation.c"] }
+    }
+}

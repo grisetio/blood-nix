@@ -1,0 +1,14 @@
+namespace app
+
+extern service Punctuation {
+    fn mark() -> u8 = "exclamation_mark";
+}
+
+pub fn message() -> str {
+    "${greeting.word()} and ${farewell.word()}"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let mark = provide { Punctuation } { Punctuation.mark() }
+    std.sys.Stdio.write_out("${message()} $mark\n")?
+}

@@ -12,6 +12,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `lib.<system>.mkDevShell`, a dev shell with the compiler a project pins and the matching agent skill in `BLOOD_NIX_SKILL`.
 - `lib.<system>.selectBlood`, which returns the Blood package a project pins.
 - `toolchain`, `lockFile`, `allowOldToolchain` and `blood` arguments for `buildBloodPackage`.
+- `buildBloodPackage` gets external packages from `package.lock`, both Blood's own and public Git ones, so projects no longer need `depsHash`. A `depsHash` that is already set still works.
 
 ### Changed
 

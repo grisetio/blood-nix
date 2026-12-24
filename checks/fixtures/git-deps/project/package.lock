@@ -1,0 +1,21 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "farewell"
+      url: "https://example.com/packages.git"
+      version: "0.1.0"
+      commit: "3aad5c75f0d4b756722ea9180b97f3357462fc13"
+      hash: "blake3:1d9a9b8d728672bcb6f436381015c16b5cf7da89837cbddfcc53e8567b348a7f"
+      path: "packages/farewell"
+    }
+    LockedDep {
+      name: "greeting"
+      url: "https://example.com/packages.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "f266adf8b6eb9737a0261c0c396253b094eb5a7c"
+      hash: "blake3:592933b2f588b3ea16100d8f55b2d392586de8a3408b2a83a09f791a656e35b0"
+      path: "packages/greeting"
+    }
+  ]
+}
