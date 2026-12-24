@@ -1,0 +1,12 @@
+// toolchain: "0.0.21"
+Lock { schema_version: 1, deps: [
+  // LockedDep { name: "removed" }
+  LockedDep { name: "quote\"back\\slash $$HOME \x41\u{1f600}", rev: "v1", hash: "blake3:7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069" }, LockedDep {
+    hash : r"blake3:7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069", // url: "https://example.com"
+    rev: "0123456789abcdef0123456789abcdef01234567",
+    name: r#"raw"name"#, url: "https://example.com/a//b"
+    caps: [.Net
+      .Fs], allow_ffi: true
+    deps: ["a", "b",],
+  },
+] }

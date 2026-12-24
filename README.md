@@ -73,11 +73,13 @@ Add it to a flake:
 | `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
 | `legacyPackages.<system>.blood_0_0_22` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
 | `legacyPackages.<system>.bloodReleases` | The same packages by version, such as `bloodReleases."0.0.22"` |
-| `lib.<system>.buildBloodPackage` | Offline builder for Blood packages |
+| `lib.<system>.buildBloodPackage` | Offline builder for Blood packages, with the compiler the project pins |
+| `lib.<system>.mkDevShell` | Dev shell with the compiler the project pins |
+| `lib.<system>.selectBlood` | The Blood package a project pins |
 | `overlays.default` | `blood`, `blood-skill`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_22` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
 | `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill |
-| `devShells.<system>.default` | Blood, Git, and LLD, plus Clang on Linux |
+| `devShells.<system>.default` | The default Blood release, Git, and LLD, plus Clang on Linux |
 | `templates.{app,lib,workspace}` | Starter projects |
 
 </details>
@@ -109,6 +111,10 @@ This builds the `entry` from `package.blood` in release mode, runs `blood check`
 | `extraBuildFlags` | `[]` | More `blood build` arguments |
 | `extraTestFlags` | `[]` | More `blood test` arguments |
 | `depsHash` | `null` | Hash of the external packages in `package.lock` |
+| `toolchain` | `null` | Blood version to use, such as `"0.0.22"` |
+| `lockFile` | `null` | A `package.lock` to read the version from, if not the one in `src` |
+| `allowOldToolchain` | `false` | Allow a version below Blood's security floor |
+| `blood` | `null` | Blood package to use, whatever the project pins |
 
 Other attributes, such as `nativeBuildInputs`, `buildInputs`, `env`, `postInstall`, `passthru`, and `meta`, go to `mkDerivation`.
 
@@ -148,14 +154,40 @@ blood-nix.lib.${system}.buildBloodPackage {
 
 The compiler then finds the library and its headers, and the program finds the library when it runs. Tools that run during the build go in `nativeBuildInputs`. `blood guide ffi` covers the Blood side.
 
-To use the library in a dev shell on Linux, extend the default one:
+To use the library in a dev shell on Linux, add it there too:
 
 ```nix
-pkgs.mkShellNoCC {
-  inputsFrom = [blood-nix.devShells.${system}.default];
+blood-nix.lib.${system}.mkDevShell {
+  src = ./.;
   buildInputs = [pkgs.zlib];
 }
 ```
+
+### Dev shell
+
+`mkDevShell` gives a project the same compiler as its build, plus Git and LLD, and Clang on Linux:
+
+```nix
+devShells.default = blood-nix.lib.${system}.mkDevShell {
+  src = ./.;
+  packages = [pkgs.wasmtime];
+};
+```
+
+It takes the same `toolchain`, `lockFile`, `allowOldToolchain` and `blood` arguments as `buildBloodPackage`. Other attributes, such as `buildInputs` and `shellHook`, go to `mkShellNoCC`. In the shell, `BLOOD_NIX_SKILL` is the directory of the agent skill for that compiler.
+
+### Compiler version
+
+`buildBloodPackage`, `mkDevShell` and `selectBlood` use the first version they find:
+
+1. The `toolchain` argument.
+2. `toolchain:` in `workspace.blood`. If there is no `workspace.blood`, `toolchain:` in `package.blood`.
+3. The Blood release that `package.lock` pins for Blood's own packages, such as `md`. Blood refuses such a lock from any other release.
+4. The default release.
+
+A version that blood-nix does not have is an error. A version below Blood's security floor is one too, unless you set `allowOldToolchain = true` or pass an explicit `blood` package directly.
+
+These files are read from the top of `src`, without import from derivation. If a derivation such as `fetchFromGitHub` produces `src`, they can't be read, so you get the default release. Set `toolchain`, or point `lockFile` at a copy in your repository. Do the same if you set `sourceRoot`.
 
 ### External dependencies
 
@@ -174,7 +206,7 @@ Repeat this when `package.lock` changes. Workspace members need no hash.
 nix run github:grisetio/blood-nix#blood_0_0_22 -- --version
 ```
 
-Each release is a full package with its own `buildBloodPackage` and `skill`, and the modules accept it as `package`:
+A project that pins a release [gets it automatically](#compiler-version). Each release is also a full package with its own `skill` and a `buildBloodPackage` that ignores the project's pin, and the modules accept it as `package`:
 
 ```nix
 blood-nix.legacyPackages.${system}.blood_0_0_22.buildBloodPackage {
@@ -231,7 +263,7 @@ Every module has a `package` option. On Linux, each one also installs LLD.
 ## How the wrapper behaves
 
 - **Updates come from Nix.** `blood update`, `blood toolchain install`, and `blood toolchain default` exit with status 2 and say what to do instead.
-- **The installed compiler runs.** `BLOOD_TOOLCHAIN` defaults to `local`, so a project's `toolchain:` pin does not download another compiler. Set `BLOOD_TOOLCHAIN` to choose one yourself.
+- **The installed compiler runs.** `BLOOD_TOOLCHAIN` defaults to `local`, so a project's `toolchain:` pin does not download another compiler. `buildBloodPackage` and `mkDevShell` follow the pin instead. Set `BLOOD_TOOLCHAIN` to choose one yourself.
 - **Tools are there when you need them.** LLD follows your own `PATH`, so your version wins. `BLOOD_GIT` defaults to Nix's `git` so `blood pkg` does not hit macOS's `/usr/bin/git` shim inside sandboxed builds; set `BLOOD_GIT` to an absolute path to use a different Git.
 - **The right Clang is used.** `BLOOD_CC` defaults to Nix's wrapped `clang`, so programs build without a system compiler. A `clang` on your `PATH` is not used. To use another one, set `BLOOD_CC`.
 - **macOS programs link without Xcode.** `SDKROOT` defaults to Nix's Apple SDK. If you set `SDKROOT` or `DEVELOPER_DIR`, your choice wins. Blood still calls Apple's own tools for static libraries, and for dynamic libraries built without LTO, so those need the Xcode command line tools.

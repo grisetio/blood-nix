@@ -30,7 +30,7 @@
     });
 
     devShells = forAllSystems (system: {
-      inherit (blood-nix.devShells.${system}) default;
+      default = blood-nix.lib.${system}.mkDevShell {src = ./.;};
     });
   };
 }

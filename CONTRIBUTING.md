@@ -32,6 +32,10 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/blood/wrapper.sh` | Wrapper for `blood` and `blood-dev` |
 | `pkgs/blood/cc.nix` | Clang with the system headers in its own directory, where Blood lets an external package's C sources read them |
 | `pkgs/build-blood-package/` | `buildBloodPackage` |
+| `pkgs/dev-shell.nix` | `mkDevShell` |
+| `pkgs/select-blood.nix` | `selectBlood`, which decides the compiler version for a project |
+| `pkgs/lock.nix` | Reads `package.lock` and `toolchain:` during evaluation, and never builds anything to do it |
+| `pkgs/blood-data.nix` | Parser for Blood's data files |
 | `pkgs/lld.nix` | LLD for builds and dev shells. Its `ld.lld` records where each C library is, which plain LLD does not. |
 | `modules/` | `system.nix` for NixOS and nix-darwin, and `home-manager.nix` |
 | `checks/` | Nix checks, the comment scanner and the lint tools CI downloads |
@@ -57,6 +61,8 @@ Each entry holds what the updater verified:
 | `seed` | The older compiler that built the release, from `.github/release/seed.json`. It lists only the platforms that upstream lists. |
 
 `oldestPin` is `OLDEST_CHECKOUT_PIN` from the default release's compiler, the oldest version Blood lets a project pin. The updater keeps every earlier entry and refuses to change one, because a published release must stay the same.
+
+`project-selector` compares the compiler that blood-nix chooses with the one that Blood itself would run for the same manifest.
 
 The `releases` check evaluates every release, but it runs only the newest one that is neither the default nor older than `oldestPin`.
 

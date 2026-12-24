@@ -38,7 +38,7 @@
     });
 
     lib = forAllSystems (pkgs: {
-      inherit (self.packages.${pkgs.stdenv.hostPlatform.system}.blood) buildBloodPackage;
+      inherit (bloodPackages pkgs) buildBloodPackage mkDevShell selectBlood;
     });
 
     overlays.default = final: _prev: let
@@ -51,15 +51,7 @@
     homeManagerModules.default = lib.modules.importApply ./modules/home-manager.nix self;
 
     devShells = forAllSystems (pkgs: {
-      default = pkgs.mkShellNoCC {
-        packages =
-          [
-            self.packages.${pkgs.stdenv.hostPlatform.system}.blood
-            pkgs.git
-            (pkgs.callPackage ./pkgs/lld.nix {})
-          ]
-          ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [pkgs.clang];
-      };
+      default = self.lib.${pkgs.stdenv.hostPlatform.system}.mkDevShell {};
       ci = pkgs.callPackage ./checks/ci-shell.nix {
         inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) tree-sitter-blood;
       };

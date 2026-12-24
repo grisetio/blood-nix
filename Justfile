@@ -56,7 +56,7 @@ check *args:
         *) echo "just check: unknown argument $arg" >&2; exit 2 ;;
       esac
     done
-    nix flake check --no-build --all-systems '{{ flake }}'
+    nix flake check --no-build --all-systems --no-allow-import-from-derivation '{{ flake }}'
     system=$(nix config show system)
     targets=()
     for output in checks packages; do
@@ -84,7 +84,7 @@ check-platform *args:
       esac
     done
     if [ "$skipped" = "$linted" ]; then
-      nix flake check --no-build --all-systems '{{ flake }}'
+      nix flake check --no-build --all-systems --no-allow-import-from-derivation '{{ flake }}'
     fi
     system=$(nix config show system)
     targets=()

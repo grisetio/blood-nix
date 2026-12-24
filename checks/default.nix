@@ -33,6 +33,7 @@ in
       devShell = self.devShells.${system}.default;
     };
     modules = callPackage ./modules.nix {inherit self;};
+    project-selector = callPackage ./project-selector.nix {inherit self;};
     releases = callPackage ./releases.nix {inherit self;};
     templates = callPackage ./templates.nix {inherit self nixpkgs;};
     tree-sitter-blood = callPackage ./tree-sitter.nix {inherit blood tree-sitter-blood;};
