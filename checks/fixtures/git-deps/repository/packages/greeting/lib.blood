@@ -1,0 +1,5 @@
+namespace greeting
+
+pub fn word() -> str {
+    "hello"
+}

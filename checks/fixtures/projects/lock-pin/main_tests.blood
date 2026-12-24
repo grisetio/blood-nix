@@ -1,0 +1,9 @@
+namespace app
+
+test "renders through the locked md package" {
+    assert page() == "<h1 id=\"locked\">Locked</h1>\n"
+}
+
+test "renders for a terminal through md's own ansi dependency" {
+    assert md.to_ansi("**Locked**", 80).contains("Locked")
+}

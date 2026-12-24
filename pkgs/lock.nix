@@ -5,18 +5,32 @@
 
   isBuilt = path: lib.any (reference: reference != {path = true;}) (attrValues (getContext (toString path)));
 
+  isFiltered = src: src._isLibCleanSourceWith or false;
+  rootOf = src:
+    if isFiltered src
+    then src.origSrc
+    else src;
+
   projectFile = src: name: let
-    isFiltered = src._isLibCleanSourceWith or false;
-    root =
-      if isFiltered
-      then src.origSrc
-      else src;
+    root = rootOf src;
     path = root + "/${name}";
-    isIncluded = !isFiltered || src.filter (toString path) "regular";
+    isIncluded = !isFiltered src || src.filter (toString path) "regular";
   in
     if src != null && !isBuilt root && pathExists path && readFileType path != "directory" && isIncluded
     then path
     else null;
+
+  projectManifests = src:
+    if isBuilt (rootOf src)
+    then src
+    else
+      lib.cleanSourceWith {
+        inherit src;
+        filter = path: type:
+          if type == "regular"
+          then lib.elem (baseNameOf path) ["package.blood" "package.lock" "workspace.blood"]
+          else baseNameOf path != ".git";
+      };
 
   isCommit = text: match "[0-9a-f]{40}" text != null;
   isTreeHash = text: match "blake3:[0-9a-f]{64}" text != null;
@@ -103,7 +117,7 @@
     then refuse "more than one LockedDep is named ${lib.concatStringsSep ", " repeated}"
     else deps;
 in {
-  inherit parseLock parseToolchain;
+  inherit parseLock parseToolchain projectManifests;
 
   officialUrl = "https://github.com/anomalyco/blood.git";
 
@@ -133,7 +147,7 @@ in {
       if lockFile == null
       then projectFile src "package.lock"
       else if isBuilt lockFile
-      then throw "lockFile comes from a derivation, and reading it would need import-from-derivation. Use a package.lock from your own source tree, or set `toolchain`."
+      then throw "lockFile comes from a derivation, and reading it would need import-from-derivation. Use a package.lock from your own source tree, or set `toolchain` and `depsHash`."
       else lockFile;
   in
     if file == null

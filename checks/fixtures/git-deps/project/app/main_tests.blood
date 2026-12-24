@@ -1,0 +1,5 @@
+namespace app
+
+test "uses packages from two commits of one repository" {
+    assert message() == "hello and goodbye"
+}

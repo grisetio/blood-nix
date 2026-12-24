@@ -1,0 +1,5 @@
+namespace farewell
+
+pub fn word() -> str {
+    "goodbye"
+}

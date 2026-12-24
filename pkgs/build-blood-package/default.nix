@@ -6,6 +6,8 @@
   clangStdenv,
   selectBlood,
   stdenvNoCC,
+  writeText,
+  offlineDeps ? callPackage ./offline-deps.nix {},
 }: {
   pname,
   version,
@@ -31,6 +33,8 @@
   meta ? {},
   ...
 } @ args: let
+  inherit (import ../lock.nix {inherit lib;}) projectManifests readLock;
+
   compiler = selectBlood {inherit allowOldToolchain blood lockFile src toolchain;};
   lld = callPackage ../lld.nix {};
 
@@ -86,54 +90,78 @@
     ++ lib.optionals (target != null) ["--target" target]
     ++ extraBuildFlags;
 
-  bloodDeps =
+  lock =
     if depsHash == null
+    then readLock {inherit lockFile src;}
+    else null;
+  installLock = lib.optionalString (lock != null && lockFile != null) ''
+    install -m644 ${writeText "package.lock" (builtins.readFile lock.file)} package.lock
+  '';
+
+  sourceAttrs =
+    builtins.intersectAttrs {
+      patches = null;
+      postPatch = null;
+      postUnpack = null;
+      prePatch = null;
+      sourceRoot = null;
+    }
+    args;
+  depsAttrs =
+    {
+      name = "${pname}-${version}-blood-deps";
+      dontConfigure = true;
+      dontBuild = true;
+      dontFixup = true;
+      env =
+        builtins.intersectAttrs {
+          BLOOD_PKG_ALLOW_LOCAL = null;
+          BLOOD_PKG_OFFICIAL_REPO = null;
+          BLOOD_RELEASE_REPO = null;
+          BLOOD_TOOLCHAIN_REPO = null;
+        }
+        env
+        // {BLOOD_TOOLCHAIN = "local";};
+    }
+    // sourceAttrs;
+
+  fetchedDeps = stdenvNoCC.mkDerivation (depsAttrs
+    // {
+      inherit src;
+      nativeBuildInputs = [compiler];
+      installPhase = ''
+        runHook preInstall
+        export HOME="$TMPDIR/blood-home"
+        mkdir -p "$HOME"
+        rm -rf .blood
+        BLOOD_PKG_CACHE="$out" blood pkg fetch
+        rm -rf "$out/git"
+        runHook postInstall
+      '';
+      env = depsAttrs.env // {GIT_SSL_CAINFO = "${cacert}/etc/ssl/certs/ca-bundle.crt";};
+      impureEnvVars = lib.fetchers.proxyImpureEnvVars;
+      outputHashMode = "recursive";
+      outputHashAlgo =
+        if depsHash == ""
+        then "sha256"
+        else null;
+      outputHash = depsHash;
+    });
+
+  bloodDeps =
+    if depsHash != null
+    then fetchedDeps
+    else if lock == null || lock.deps == []
     then null
     else
-      stdenvNoCC.mkDerivation ({
-          name = "${pname}-${version}-blood-deps";
-          inherit src;
-          nativeBuildInputs = [compiler];
-          dontConfigure = true;
-          dontBuild = true;
-          dontFixup = true;
-          installPhase = ''
-            runHook preInstall
-            export HOME="$TMPDIR/blood-home"
-            mkdir -p "$HOME"
-            rm -rf .blood
-            BLOOD_PKG_CACHE="$out" blood pkg fetch
-            rm -rf "$out/git"
-            runHook postInstall
-          '';
-          env =
-            builtins.intersectAttrs {
-              BLOOD_PKG_ALLOW_LOCAL = null;
-              BLOOD_PKG_OFFICIAL_REPO = null;
-              BLOOD_RELEASE_REPO = null;
-              BLOOD_TOOLCHAIN_REPO = null;
-            }
-            env
-            // {
-              BLOOD_TOOLCHAIN = "local";
-              GIT_SSL_CAINFO = "${cacert}/etc/ssl/certs/ca-bundle.crt";
-            };
-          impureEnvVars = lib.fetchers.proxyImpureEnvVars;
-          outputHashMode = "recursive";
-          outputHashAlgo =
-            if depsHash == ""
-            then "sha256"
-            else null;
-          outputHash = depsHash;
-        }
-        // builtins.intersectAttrs {
-          patches = null;
-          postPatch = null;
-          postUnpack = null;
-          prePatch = null;
-          sourceRoot = null;
-        }
-        args);
+      offlineDeps (depsAttrs
+        // {
+          inherit compiler lock installLock;
+          src =
+            if sourceAttrs == {}
+            then projectManifests src
+            else src;
+        });
 in
   clangStdenv.mkDerivation (
     {
@@ -172,13 +200,14 @@ in
         export HOME="$TMPDIR/blood-home" BLOOD_JOBS="''${BLOOD_JOBS:-$NIX_BUILD_CORES}"
         mkdir -p "$HOME"
         rm -rf .blood
+        ${installLock}
         if [ -n "''${bloodDeps:-}" ]; then
           export BLOOD_PKG_CACHE="$TMPDIR/blood-deps"
           cp -r "$bloodDeps" "$BLOOD_PKG_CACHE"
           chmod -R u+w "$BLOOD_PKG_CACHE"
         elif [ -e package.lock ] && grep -Fq LockedDep package.lock; then
-          echo "buildBloodPackage: package.lock pins external packages, but builds are offline." >&2
-          echo "Set depsHash = lib.fakeHash, build again, and replace it with the hash Nix reports." >&2
+          echo "buildBloodPackage: package.lock pins external packages, but Nix could not read it before the build." >&2
+          echo "Set lockFile = ./package.lock to use a copy in your repository. Or set depsHash = lib.fakeHash, build again, and replace it with the hash Nix reports." >&2
           exit 1
         fi
         runHook postConfigure

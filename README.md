@@ -110,9 +110,9 @@ This builds the `entry` from `package.blood` in release mode, runs `blood check`
 | `doLint` | `false` | Run `blood lint` |
 | `extraBuildFlags` | `[]` | More `blood build` arguments |
 | `extraTestFlags` | `[]` | More `blood test` arguments |
-| `depsHash` | `null` | Hash of the external packages in `package.lock` |
+| `depsHash` | `null` | One hash for all external packages, if Nix can't use [`package.lock`](#external-dependencies) |
 | `toolchain` | `null` | Blood version to use, such as `"0.0.22"` |
-| `lockFile` | `null` | A `package.lock` to read the version from, if not the one in `src` |
+| `lockFile` | `null` | A `package.lock` to use instead of the one in `src`. With `depsHash`, only the version comes from it. |
 | `allowOldToolchain` | `false` | Allow a version below Blood's security floor |
 | `blood` | `null` | Blood package to use, whatever the project pins |
 
@@ -187,16 +187,30 @@ It takes the same `toolchain`, `lockFile`, `allowOldToolchain` and `blood` argum
 
 A version that blood-nix does not have is an error. A version below Blood's security floor is one too, unless you set `allowOldToolchain = true` or pass an explicit `blood` package directly.
 
-These files are read from the top of `src`, without import from derivation. If a derivation such as `fetchFromGitHub` produces `src`, they can't be read, so you get the default release. Set `toolchain`, or point `lockFile` at a copy in your repository. Do the same if you set `sourceRoot`.
+These files are read from the top of `src`, without import from derivation. If a derivation such as `fetchFromGitHub` produces `src`, they can't be read, so you get the default release, and a build that needs external packages stops. Point `lockFile` at a copy of `package.lock` in your repository, or set `toolchain` and `depsHash`. Do the same if you set `sourceRoot`.
 
 ### External dependencies
 
-Builds have no network access. If `blood pkg add` put a package in `package.lock`, pin it with `depsHash`:
+Run `blood pkg add` and commit `package.lock`. `buildBloodPackage` reads the packages from it, so there is no hash to copy or update:
+
+- Blood's own packages, such as `md`, come from the source of the release that builds your project.
+- For other Git packages, Nix downloads the locked commit. The repository must be public and have an `https://` URL.
+
+The build itself has no network access. Git object IDs prove that the files belong to the locked commit, and that a locked tag points to it. Blood then checks each package against its hash in `package.lock`.
+
+Use `depsHash` instead in these cases:
+
+- A derivation produces `src`, and you have no copy of its `package.lock` for `lockFile`.
+- A patch changes `package.lock`.
+- A package's repository has submodules.
+- You want one hash for all packages.
+
+To set it:
 
 1. Set `depsHash = nixpkgs.lib.fakeHash;` and build.
 2. Copy the hash from the `got:` line into `depsHash`.
 
-Repeat this when `package.lock` changes. Workspace members need no hash.
+Repeat this when `package.lock` changes.
 
 ## Pin a specific Blood release
 

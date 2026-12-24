@@ -1,0 +1,4 @@
+Package {
+    name: "farewell"
+    version: "0.1.0"
+}
