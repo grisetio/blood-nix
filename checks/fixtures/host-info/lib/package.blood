@@ -1,0 +1,11 @@
+Package {
+    name: "host_info"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["host_info_page_size"]
+        common: Link {
+            c_sources: ["host_info.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra"]
+        }
+    }
+}

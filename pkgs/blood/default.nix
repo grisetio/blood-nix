@@ -1,5 +1,6 @@
 {
   lib,
+  apple-sdk,
   blood-skill,
   callPackage,
   clang,
@@ -11,10 +12,12 @@
   allowSelfUpdate ? false,
   updateHint ? "update your blood-nix flake input",
 }: let
-  inherit (stdenvNoCC.hostPlatform) isLinux;
-  fallbackPath = lib.makeBinPath ([git lld] ++ lib.optionals isLinux [clang]);
+  inherit (stdenvNoCC.hostPlatform) isDarwin isLinux;
+  cc = callPackage ./cc.nix {inherit clang;};
+  fallbackPath = lib.makeBinPath ([git lld] ++ lib.optionals isLinux [cc]);
   unwrapped = callPackage ./unwrapped.nix {inherit blood-skill fallbackPath release;};
-  defaultCC = lib.optionalString isLinux "clang";
+  defaultCC = "${cc}/bin/clang";
+  defaultSDK = lib.optionalString isDarwin apple-sdk.sdkroot;
   wasmCC =
     if isLinux
     then defaultCC
@@ -45,6 +48,7 @@ in
           --replace-fail '@fallbackPath@' '${fallbackPath}' \
           --replace-fail '@git@' '${git}/bin/git' \
           --replace-fail '@defaultCC@' '${defaultCC}' \
+          --replace-fail '@defaultSDK@' '${defaultSDK}' \
           --replace-fail '@wasmCC@' '${wasmCC}' \
           --replace-fail '@libexec@' '${unwrapped}/libexec/blood'
         chmod 0555 "$out/bin/$program"
@@ -53,7 +57,7 @@ in
     '';
 
     passthru = {
-      inherit unwrapped;
+      inherit cc unwrapped;
       inherit (release) source;
       rawSkill = blood-skill;
       skill = callPackage ../blood-skill/nix-managed.nix {

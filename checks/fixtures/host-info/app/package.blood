@@ -1,0 +1,10 @@
+Package {
+    name: "host_info_app"
+    version: "0.1.0"
+    entry: "host_info_app.main"
+    deps: [Dep { name: "host_info", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["zlib_header_version"]
+        common: Link { c_sources: ["zlib_header.c"] }
+    }
+}

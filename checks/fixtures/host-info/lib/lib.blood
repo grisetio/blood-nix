@@ -1,0 +1,5 @@
+namespace host_info
+
+pub extern service Host {
+    fn page_size() -> u64 = "host_info_page_size";
+}

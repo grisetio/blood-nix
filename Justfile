@@ -57,7 +57,7 @@ check *args:
       esac
     done
     nix flake check --no-build --all-systems '{{ flake }}'
-    system=$(nix eval --raw --impure --expr builtins.currentSystem)
+    system=$(nix config show system)
     targets=()
     for output in checks packages; do
       names=$(nix eval --raw "{{ flake }}#$output.$system" --apply 'set: toString (builtins.attrNames set)')
@@ -86,7 +86,7 @@ check-platform *args:
     if [ "$skipped" = "$linted" ]; then
       nix flake check --no-build --all-systems '{{ flake }}'
     fi
-    system=$(nix eval --raw --impure --expr builtins.currentSystem)
+    system=$(nix config show system)
     targets=()
     for package in blood blood-skill tree-sitter-blood update; do
       targets+=("{{ flake }}#packages.$system.$package")

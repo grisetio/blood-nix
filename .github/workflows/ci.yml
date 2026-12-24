@@ -59,6 +59,6 @@ jobs:
       - name: Confirm the runner's system
         env:
           EXPECTED: ${{ matrix.system }}
-        run: test "$(nix eval --raw --impure --expr builtins.currentSystem)" = "$EXPECTED"
+        run: test "$(nix config show system)" = "$EXPECTED"
       - name: Build this system's packages and checks
         run: nix shell --inputs-from "git+file://$PWD?shallow=1" nixpkgs#just --command just check-platform --verbose ${{ matrix.flags }}

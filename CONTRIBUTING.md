@@ -30,6 +30,7 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/pin.json` | The pinned release. Change it with `just bump`. |
 | `pkgs/blood/unwrapped.nix` | Unpacks the release and seals the standard library |
 | `pkgs/blood/wrapper.sh` | Wrapper for `blood` and `blood-dev` |
+| `pkgs/blood/cc.nix` | Clang with the system headers in its own directory, where Blood lets an external package's C sources read them |
 | `pkgs/build-blood-package/` | `buildBloodPackage` |
 | `pkgs/lld.nix` | LLD for builds and dev shells. Its `ld.lld` records where each C library is, which plain LLD does not. |
 | `modules/` | `system.nix` for NixOS and nix-darwin, and `home-manager.nix` |

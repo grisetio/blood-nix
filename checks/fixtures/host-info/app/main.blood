@@ -1,0 +1,6 @@
+namespace host_info_app
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let size = provide { host_info.Host } { host_info.Host.page_size() }
+    std.sys.Stdio.write_out("$size\n")?
+}
