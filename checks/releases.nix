@@ -1,6 +1,7 @@
 {
   self,
   lib,
+  callPackage,
   pkgs,
   runCommand,
 }: let
@@ -9,12 +10,56 @@
   legacyPackages = self.legacyPackages.${system};
   inherit (legacyPackages) bloodReleases;
   overlay = pkgs.extend self.overlays.default;
+  nonFlake = import ../default.nix {inherit pkgs;};
 
+  drvPath = derivation: builtins.unsafeDiscardStringContext derivation.drvPath;
+  refuses = derivation: !(builtins.tryEval (drvPath derivation)).success;
+
+  hasSeed = release: release.seed != null && release.seed.hashes ? ${system};
   evaluate = release: {
     inherit (release) version;
-    derivations = map (derivation: builtins.unsafeDiscardStringContext derivation.drvPath) [release release.skill release.tests.packaging];
+    derivations =
+      map drvPath ([release release.skill release.tests.packaging]
+        ++ lib.optional (hasSeed release) release.tests.source);
   };
   evaluated = lib.mapAttrs (_: evaluate) bloodReleases;
+
+  flakePackages = self.packages.${system};
+  nonFlakePackages = nonFlake // {default = nonFlake.blood;};
+  project = {src = ../templates/app;};
+  projectDerivations = {
+    buildBloodPackage,
+    mkDevShell,
+    selectBlood,
+    ...
+  }:
+    map drvPath [
+      (selectBlood project)
+      (selectBlood {
+        toolchain = "0.0.19";
+        allowOldToolchain = true;
+      })
+      (mkDevShell project)
+      (buildBloodPackage (project
+        // {
+          pname = "app";
+          version = "0.1.0";
+        }))
+    ];
+
+  pins = lib.importJSON ../pkgs/releases.json;
+  sourceCheckWithSeed = seed:
+    callPackage ./source.nix {
+      inherit blood;
+      release = callPackage ../pkgs/release.nix {
+        pins = pins // {releases.${blood.version} = pins.releases.${blood.version} // {inherit seed;};};
+      };
+    };
+  seedArchiveMatchesPin = version: let
+    release = callPackage ../pkgs/release.nix {inherit version;};
+    pinnedSeed = bloodReleases.${release.seed.version};
+  in
+    !hasSeed release || !bloodReleases ? ${release.seed.version} || drvPath (release.seedArchive system) == drvPath pinnedSeed.unwrapped.src;
 
   previousReleases = lib.filter (version: version != blood.version && lib.versionAtLeast version blood.oldestPin) (builtins.attrNames bloodReleases);
   latestPrevious = lib.take 1 (lib.sort (left: right: lib.versionOlder right left) previousReleases);
@@ -24,6 +69,20 @@ in
   assert lib.assertMsg (evaluate legacyPackages.blood_0_0_19 == evaluated."0.0.19") "blood_0_0_19 differs from bloodReleases.\"0.0.19\"";
   assert lib.assertMsg (lib.mapAttrs (_: evaluate) overlay.bloodReleases == evaluated) "the overlay's bloodReleases differs from legacyPackages";
   assert lib.assertMsg (evaluate overlay.blood_0_0_19 == evaluated."0.0.19") "the overlay's blood_0_0_19 differs from legacyPackages";
+  assert lib.assertMsg (lib.mapAttrs (_: evaluate) nonFlake.bloodReleases == evaluated) "default.nix's bloodReleases differs from legacyPackages";
+  assert lib.assertMsg (lib.mapAttrs (name: _: drvPath nonFlakePackages.${name}) flakePackages == lib.mapAttrs (_: drvPath) flakePackages) "default.nix's packages differ from the flake's";
+  assert lib.assertMsg (projectDerivations nonFlake == projectDerivations self.lib.${system}) "default.nix's builders differ from the flake's";
+  assert lib.assertMsg (lib.all (release: hasSeed release || refuses release.tests.source) (builtins.attrValues bloodReleases)) "tests.source evaluates for a release that pins no seed for ${system}";
+  assert lib.assertMsg (lib.all seedArchiveMatchesPin (builtins.attrNames bloodReleases)) "a seed's archive differs from the release that the seed names";
+  assert lib.assertMsg (!refuses (sourceCheckWithSeed {
+    version = "0.0.0";
+    hashes.${system} = lib.fakeHash;
+  })) "tests.source refuses a release that pins a seed for ${system}";
+  assert lib.assertMsg (refuses (sourceCheckWithSeed null)) "tests.source evaluates for a release without a seed";
+  assert lib.assertMsg (refuses (sourceCheckWithSeed {
+    version = "0.0.0";
+    hashes = {};
+  })) "tests.source evaluates for a release whose seed lacks ${system}";
     runCommand "blood-releases-check" {} ''
       export HOME="$TMPDIR" BLOOD_OFFLINE=1
       ${lib.concatMapStrings (version: ''

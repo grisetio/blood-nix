@@ -19,6 +19,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `programs.blood.editors` in the Home Manager module, which adds Blood support to Neovim, VS Code and Helix. Each editor is off by default.
 - `programs.blood.extraPackages` in the Home Manager module. The NixOS and nix-darwin modules already had it.
 - `AGENTS.md` in every template.
+- `default.nix`, which gives the same packages and builders without flakes.
+- `just verify-source`, which rebuilds a release from its attested source and pinned seed. It checks that the compiler built from source reproduces itself byte for byte, and that the official compiler gives the same output for that source. The derivation is `tests.source` on every `blood` package.
+- A workflow that runs `just verify-source` after `pkgs/releases.json` changes on `main`. It never blocks an update.
 
 ### Changed
 
