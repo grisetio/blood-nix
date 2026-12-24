@@ -41,4 +41,4 @@ When Blood adds a global flag, add it to `seek_word` in `wrapper.sh`. Otherwise 
 
 ## Repository settings
 
-The update workflow needs **Settings > Actions > General > Allow GitHub Actions to create and approve pull requests**. GitHub does not start workflows for pull requests opened with `GITHUB_TOKEN`, so the update workflow starts CI on its branch itself.
+The update workflow authenticates with a repository-scoped GitHub App stored in `BUMP_APP_ID` and `BUMP_APP_PRIVATE_KEY` (`contents: write`, `pull_requests: write`) so pull requests trigger `ci.yml` natively and enable auto-merge once all four required checks pass on `main`.

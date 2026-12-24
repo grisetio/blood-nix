@@ -2,7 +2,7 @@ name: Update Blood
 
 on:
   schedule:
-    - cron: "17 5 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       version:
@@ -12,87 +12,146 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  verify:
-    name: Pin and verify
+  update:
+    name: Pin and open pull request
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    outputs:
-      changed: ${{ steps.pin.outputs.changed }}
-      pin: ${{ steps.pin.outputs.pin }}
-      version: ${{ steps.pin.outputs.version }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: main
           persist-credentials: false
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
-      - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7
-      - name: Pin the release
-        id: pin
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          nix run "git+file://$PWD?shallow=1#update" -- ${VERSION:+"$VERSION"}
-          if git diff --quiet -- pkgs/pin.json; then
-            echo changed=false >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          {
-            echo changed=true
-            echo "version=$(jq --raw-output .version pkgs/pin.json)"
-            echo "pin=$(jq --compact-output . pkgs/pin.json)"
-          } >>"$GITHUB_OUTPUT"
-      - name: Build every check and package
-        if: steps.pin.outputs.changed == 'true'
-        run: nix develop "git+file://$PWD?shallow=1#ci" --command just check --verbose
-
-  propose:
-    name: Open the pull request
-    needs: verify
-    if: needs.verify.outputs.changed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: write
-      contents: write
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Apply the verified pin
-        env:
-          PIN: ${{ needs.verify.outputs.pin }}
-        run: jq . <<<"$PIN" >pkgs/pin.json
-      - name: Open or update the pull request
-        id: pull-request
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
-        with:
-          add-paths: pkgs/pin.json
-          branch: update/blood
-          delete-branch: true
-          commit-message: "chore: update Blood to v${{ needs.verify.outputs.version }}"
-          title: "chore: update Blood to v${{ needs.verify.outputs.version }}"
-          body: |
-            Pins [Blood v${{ needs.verify.outputs.version }}](https://github.com/anomalyco/blood/releases/tag/v${{ needs.verify.outputs.version }}).
-
-            Every x86_64-linux check and package built with this pin. CI for all three platforms runs on this branch.
-      - name: Start CI on the pull request branch
+      - name: Check for a new release
+        id: check
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          head_sha=$(gh pr list --head update/blood --state open --json headRefOid --jq '.[0].headRefOid // ""')
-          if [ -z "$head_sha" ]; then
+          set -euo pipefail
+          version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$'
+          current=$(jq --raw-output .version pkgs/pin.json)
+          if [ -n "$REQUESTED_VERSION" ]; then
+            target="${REQUESTED_VERSION#v}"
+            if [[ ! "$target" =~ $version_re ]]; then
+              echo "invalid requested version: $REQUESTED_VERSION" >&2
+              exit 1
+            fi
+          else
+            release=$(gh api repos/anomalyco/blood/releases/latest)
+            tag=$(jq --raw-output '.tag_name // ""' <<<"$release")
+            target="${tag#v}"
+            if [[ ! "$target" =~ $version_re ]]; then
+              echo "latest GitHub release has no valid tag_name: $tag" >&2
+              exit 1
+            fi
+            for asset in \
+              "SHA256SUMS.txt" \
+              "blood-${target}-macos-arm64.tar.gz" \
+              "blood-${target}-linux-x86_64.tar.gz" \
+              "blood-${target}-linux-arm64.tar.gz"; do
+              if ! jq --exit-status --arg asset "$asset" 'any(.assets[]?; .name == $asset)' <<<"$release" >/dev/null; then
+                echo "Blood v${target} is missing ${asset}; waiting for release upload to finish"
+                echo should_run=false >>"$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done
+          fi
+          if [ "$target" = "$current" ]; then
+            echo "pkgs/pin.json already pins Blood v${target}"
+            echo should_run=false >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          runs=$(gh run list --workflow ci.yml --branch update/blood --commit "$head_sha" --json databaseId --jq length)
-          if [ "$runs" -eq 0 ]; then
-            gh workflow run ci.yml --ref update/blood
+          pr_json=$(gh pr list --head update/blood --state open --json number,baseRefName,commits,files,isCrossRepository,autoMergeRequest | jq 'map(select(.isCrossRepository == false))')
+          pr_count=$(jq length <<<"$pr_json")
+          if [ "$pr_count" -gt 0 ]; then
+            pr_number=$(jq --raw-output '.[0].number' <<<"$pr_json")
+            base_ref=$(jq --raw-output '.[0].baseRefName' <<<"$pr_json")
+            commit_count=$(jq '.[0].commits | length' <<<"$pr_json")
+            pin_only=$(jq '[.[0].files[].path] == ["pkgs/pin.json"]' <<<"$pr_json")
+            if [ "$base_ref" != "main" ] || [ "$commit_count" -ne 1 ] || [ "$pin_only" != "true" ]; then
+              echo "Open update/blood PR #${pr_number} targets ${base_ref} or has extra commits/file changes; leaving it untouched"
+              echo should_run=false >>"$GITHUB_OUTPUT"
+              exit 0
+            fi
+            pr_version=$(gh api "repos/${GH_REPO}/contents/pkgs/pin.json?ref=update/blood" --jq '.content | @base64d | fromjson | .version')
+            if [ "$pr_version" = "$target" ]; then
+              auto_merge=$(jq '.[0].autoMergeRequest != null' <<<"$pr_json")
+              if [ "$auto_merge" = "true" ]; then
+                echo "Open update/blood PR #${pr_number} already pins Blood v${target} with auto-merge enabled"
+                echo should_run=false >>"$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "Open update/blood PR #${pr_number} already pins Blood v${target}; reconciling auto-merge"
+              {
+                echo should_run=false
+                echo "enable_auto_merge_pr=${pr_number}"
+              } >>"$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          {
+            echo should_run=true
+            echo "current=${current}"
+            echo "version=${target}"
+          } >>"$GITHUB_OUTPUT"
+      - name: Mint updater token
+        id: app-token
+        if: steps.check.outputs.should_run == 'true' || steps.check.outputs.enable_auto_merge_pr != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          app-id: ${{ secrets.BUMP_APP_ID }}
+          private-key: ${{ secrets.BUMP_APP_PRIVATE_KEY }}
+      - name: Install Nix
+        if: steps.check.outputs.should_run == 'true'
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+      - name: Pin the release
+        id: pin
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          python3 -I -B pkgs/update/bump.py "$VERSION"
+          if git diff --quiet -- pkgs/pin.json; then
+            echo changed=false >>"$GITHUB_OUTPUT"
+          else
+            echo changed=true >>"$GITHUB_OUTPUT"
+          fi
+      - name: Open or update the pull request
+        id: pull-request
+        if: steps.pin.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          add-paths: pkgs/pin.json
+          base: main
+          branch: update/blood
+          delete-branch: true
+          commit-message: "chore: update Blood to v${{ steps.check.outputs.version }}"
+          title: "chore: update Blood to v${{ steps.check.outputs.version }}"
+          body: |
+            Pins [Blood v${{ steps.check.outputs.version }}](https://github.com/anomalyco/blood/releases/tag/v${{ steps.check.outputs.version }}) (from `v${{ steps.check.outputs.current }}`).
+
+            - [Release notes](https://github.com/anomalyco/blood/releases/tag/v${{ steps.check.outputs.version }})
+            - [UPGRADE.md](https://github.com/anomalyco/blood/releases/download/v${{ steps.check.outputs.version }}/UPGRADE.md)
+            - [api-diff.txt](https://github.com/anomalyco/blood/releases/download/v${{ steps.check.outputs.version }}/api-diff.txt)
+      - name: Enable auto-merge
+        if: steps.pull-request.outputs.pull-request-number != '' || steps.check.outputs.enable_auto_merge_pr != ''
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.pull-request-number || steps.check.outputs.enable_auto_merge_pr }}
+        run: |
+          set -euo pipefail
+          auto_merge=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$auto_merge" != "true" ]; then
+            gh pr merge --auto --squash "$PR_NUMBER"
           fi

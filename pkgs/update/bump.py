@@ -9,11 +9,15 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 REPO = "anomalyco/blood"
 API = "https://api.github.com"
 PIN = Path("pkgs/pin.json")
+ATTEMPTS = 4
+RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?", re.ASCII)
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}", re.ASCII)
 ASSETS = {
@@ -33,11 +37,19 @@ def fetch_bytes(url: str) -> bytes:
     if token and url.startswith(f"{API}/"):
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return response.read()
-    except OSError as error:
-        raise BumpError(f"{url}: {error}") from error
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRYABLE_STATUSES or attempt == ATTEMPTS:
+                raise BumpError(f"{url}: {error}") from error
+            time.sleep(attempt)
+        except OSError as error:
+            if attempt == ATTEMPTS:
+                raise BumpError(f"{url}: {error}") from error
+            time.sleep(attempt)
+    raise AssertionError("unreachable")
 
 
 def parse_version(text: str) -> str:
