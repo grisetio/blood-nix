@@ -1,7 +1,7 @@
 "use strict";
 
 const vscode = require("vscode");
-const { CloseAction, LanguageClient } = require("vscode-languageclient/node");
+const { CloseAction, ErrorAction, LanguageClient } = require("vscode-languageclient/node");
 
 const START_HINT = "Check blood.lsp.path and blood.lsp.arguments, or start the editor from a shell that has blood on its PATH.";
 
@@ -46,7 +46,7 @@ async function start() {
     ],
     initializationFailedHandler: () => false,
     errorHandler: {
-      error: (...details) => crashHandler.error(...details),
+      error: (...details) => (client.isRunning() ? crashHandler.error(...details) : { action: ErrorAction.Continue, handled: true }),
       closed: () => (client.isRunning() ? crashHandler.closed() : { action: CloseAction.DoNotRestart, handled: true }),
     },
   });
