@@ -14,7 +14,13 @@
   in
     baseBlood
     // {
-      tests.packaging = callPackage ../checks/packaging.nix {blood = baseBlood;};
+      tests = {
+        packaging = callPackage ../checks/packaging.nix {blood = baseBlood;};
+        source = callPackage ../checks/source.nix {
+          inherit release;
+          blood = baseBlood;
+        };
+      };
     };
 
   attributeName = version: "blood_${lib.replaceStrings ["." "-"] ["_" "_"] version}";

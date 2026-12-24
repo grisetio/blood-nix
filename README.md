@@ -52,6 +52,23 @@ Add it to a flake:
 }
 ```
 
+### Without flakes
+
+`default.nix` gives you the same packages and builders with your own nixpkgs:
+
+```nix
+{pkgs ? import <nixpkgs> {}}: let
+  blood-nix = import (builtins.fetchTarball "https://github.com/grisetio/blood-nix/archive/main.tar.gz") {inherit pkgs;};
+in
+  blood-nix.buildBloodPackage {
+    pname = "app";
+    version = "0.1.0";
+    src = ./.;
+  }
+```
+
+To pin blood-nix, put a commit in place of `main` and give `fetchTarball` its `sha256`. `blood-nix` has every package below, plus `bloodReleases`, `buildBloodPackage`, `mkDevShell`, and `selectBlood`. In a checkout, `nix-build -A blood` builds the default release. The modules and templates need the flake.
+
 ## Platforms
 
 | System | Compiler | Requirements |
@@ -340,5 +357,33 @@ just bump --no-default 0.0.22
 The first two also make the release the default and keep the version examples in `README.md` in sync. All of them need a signed-in [GitHub CLI](https://cli.github.com).
 
 The updater pins only releases that pass `gh release verify`, which checks GitHub's signed attestation. The commit and the archive hashes come from that attestation, and the source comes from the attested commit instead of the tag. If a pinned release later changes upstream, the updater refuses it.
+
+## Rebuild a release from source
+
+blood-nix installs the compiler that upstream built. To check that compiler against its source, run this in a checkout:
+
+```sh
+just verify-source
+```
+
+This compiles Blood four times in one Nix build, which takes about 30 minutes and 9 GiB of memory. The source is the release's attested commit. The seed is the older official compiler that upstream builds the release with, pinned by a hash in that same source.
+
+| Compiler | Built by |
+|---|---|
+| `stage1` | The seed |
+| `stage2` | `stage1` |
+| `stage3` | `stage2` |
+| `official-rebuild` | The official compiler that blood-nix installs |
+
+Two pairs must be the same, byte for byte:
+
+- **`stage2` and `stage3`.** The compiler built from this source reproduces itself.
+- **`stage2` and `official-rebuild`.** The official compiler turns this source into the same program as the compiler built from it.
+
+The official file itself is different from `stage2`, because upstream builds it with other tools. For Linux, upstream uses Ubuntu's Clang 18, links against AlmaLinux 8 libraries, and turns on link-time optimization, plus profile-guided optimization on `x86_64`. This check uses Nix's Clang for every build. So a pass shows that both compilers give the same output for Blood's own source. It doesn't show that upstream built the official file from that source, and it can't find a flaw that the seed passes on to every compiler it builds.
+
+The report has the SHA-256, build time, and peak memory of each compiler. To check another pinned release, add its version to the command. This works only on systems that have a pinned seed, and only while upstream still publishes that seed. The seed of `v0.0.19` is gone, so that release can't be checked.
+
+`just ci` doesn't run this check. The [Verify source](.github/workflows/verify-source.yml) workflow runs it for the default release on `x86_64-linux` after a change to `pkgs/releases.json` reaches `main`, so it never holds up an update. You can also start that workflow by hand with a version.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development, [CHANGELOG.md](CHANGELOG.md) for changes, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. This repository is under the [MIT license](LICENSE).

@@ -101,5 +101,17 @@ check-platform *args:
     nix build "${flags[@]}" "${targets[@]}"
     printf 'built %s\n' "${targets[@]##*#}"
 
+[doc("Rebuild a pinned release from source, about 30 minutes and 9 GiB of RAM (default: the default release)")]
+verify-source version="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    system=$(nix config show system)
+    blood="packages.$system.blood"
+    if [ -n "$1" ]; then
+      blood="legacyPackages.$system.bloodReleases.\"${1#v}\""
+    fi
+    report=$(nix build --no-link --print-out-paths --print-build-logs "{{ flake }}#$blood.tests.source")
+    cat "$report/summary.md"
+
 [doc("Run everything CI runs on this system")]
 ci: fmt-check lint no-comments test check

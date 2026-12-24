@@ -1,0 +1,33 @@
+name: Verify source
+
+on:
+  push:
+    branches: [main]
+    paths: ["pkgs/releases.json"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Pinned Blood release to rebuild (default is the default release)
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-source:
+    name: Rebuild Blood from source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+      - name: Rebuild the release and compare the compilers
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          nix shell --inputs-from "git+file://$PWD?shallow=1" nixpkgs#just --command just verify-source "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"

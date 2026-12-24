@@ -22,11 +22,13 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `just check` | Evaluates every system, then builds this system's checks and packages (`--verbose` streams logs) |
 | `just ci` | Runs all of the above except `just fmt` |
 | `just check-platform` | Builds the packages and the checks that depend on the platform. CI runs it on each system, with `--all-systems` on `x86_64-linux`. |
+| `just verify-source` | [Rebuilds the default release from source](README.md#rebuild-a-release-from-source) in about 30 minutes. `just ci` only evaluates it. Pass a version to rebuild another release. |
 
 ## Layout
 
 | Path | Contents |
 |---|---|
+| `default.nix` | The packages and builders without flakes |
 | `pkgs/releases.json` | Every pinned release and the default one. Change it with `just bump`. |
 | `pkgs/blood/unwrapped.nix` | Unpacks the release and seals the standard library |
 | `pkgs/blood/wrapper.sh` | Wrapper for `blood` and `blood-dev` |
@@ -41,6 +43,7 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/blood-data.nix` | Parser for Blood's data files |
 | `pkgs/lld.nix` | LLD for builds and dev shells. Its `ld.lld` records where each C library is, which plain LLD does not. |
 | `modules/` | `system.nix` for NixOS and nix-darwin, and `home-manager.nix` |
+| `checks/source.nix`, `checks/verify_source.py` | `tests.source`, which `just verify-source` builds |
 | `checks/` | Nix checks, the comment scanner and the lint tools CI downloads |
 
 ## Pin a release
@@ -67,7 +70,7 @@ Each entry holds what the updater verified:
 
 `project-selector` compares the compiler that blood-nix chooses with the one that Blood itself would run for the same manifest.
 
-The `releases` check evaluates every release, but it runs only the newest one that is neither the default nor older than `oldestPin`.
+The `releases` check evaluates every release, but it runs only the newest one that is neither the default nor older than `oldestPin`. It also evaluates `tests.source` for every release that pins a seed for the system, and fails if `tests.source` evaluates without one.
 
 ## Compiler and standard library
 
