@@ -322,6 +322,7 @@ for (const [name, settings, message] of [
 check("restarts a server that crashes", async ({ signal }) => {
   const editor = load();
   await editor.activate();
+  await assertAnswers(editor);
   editor.providers = {};
   editor.servers[0].child.kill("SIGKILL");
   while (Object.keys(editor.providers).length < FEATURES.length) {
