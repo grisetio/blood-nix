@@ -11,7 +11,7 @@
   stdenv,
 }: let
   inherit (stdenv.hostPlatform) isLinux system;
-  inherit (self.packages.${system}) blood blood-nvim blood-vscode tree-sitter-blood;
+  inherit (self.packages.${system}) blood blood-nvim blood-vscode blood-zed tree-sitter-blood;
   toml = formats.toml {};
   pinnedHint = blood.override {updateHint = "ask the maintainer";};
 
@@ -69,6 +69,7 @@
               default = {};
             };
           };
+          zed-editor = {inherit enable;};
           helix = {
             inherit enable;
             languages = lib.mkOption {
@@ -78,18 +79,24 @@
           };
         };
         xdg.configFile = files;
+        xdg.dataFile = files;
       });
+  fileSources = lib.mapAttrs (_: file: file.source);
   editorOutputs = config: {
     inherit (config.programs.neovim) plugins;
     inherit (config.programs.vscode) profiles;
     inherit (config.programs.helix) languages;
-    configFiles = lib.mapAttrs (_: file: file.source) config.xdg.configFile;
+    configFiles = fileSources config.xdg.configFile;
+    dataFiles = fileSources config.xdg.dataFile;
+    homeFiles = fileSources config.home.file;
   };
   noEditorOutputs = {
     plugins = [];
     profiles = {};
     languages = {};
     configFiles = {};
+    dataFiles = {};
+    homeFiles = {};
   };
   unmetAssertions = config: lib.filter (entry: !entry.assertion) config.assertions;
 
@@ -132,6 +139,7 @@
   allEditors = {
     neovim.enable = true;
     vscode.enable = true;
+    zed.enable = true;
     helix.enable = true;
   };
   withEditors = managed: editors:
@@ -140,6 +148,13 @@
       inherit editors;
     };
   helixHome = withEditors true {helix.enable = true;};
+  zedOutputs = package:
+    noEditorOutputs
+    // (
+      if isLinux
+      then {dataFiles."zed/extensions/installed/blood" = package;}
+      else {homeFiles."Library/Application Support/Zed/extensions/installed/blood" = package;}
+    );
 
   systemTests =
     lib.concatMapAttrs (name: module: {
@@ -234,6 +249,19 @@
       });
       expected = noEditorOutputs // {profiles.work.extensions = [hello];};
     };
+    "home-manager installs the Zed extension only" = {
+      expr = editorOutputs (withEditors true {zed.enable = true;});
+      expected = zedOutputs blood-zed;
+    };
+    "home-manager accepts another Zed extension package" = {
+      expr = editorOutputs (withEditors true {
+        zed = {
+          enable = true;
+          package = hello;
+        };
+      });
+      expected = zedOutputs hello;
+    };
     "home-manager configures Helix only" = {
       expr = editorOutputs helixHome;
       expected =
@@ -275,7 +303,7 @@
           editors = allEditors;
         })
       ];
-      expected = [0 0 3 3];
+      expected = [0 0 4 4];
     };
     "home-manager rejects a skill with no targets" = {
       expr = map (config: lib.length (unmetAssertions config)) [home codexOnly noTargets];

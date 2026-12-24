@@ -88,7 +88,7 @@ check-platform *args:
     fi
     system=$(nix config show system)
     targets=()
-    for package in blood blood-nvim blood-skill blood-skill-nix blood-vscode tree-sitter-blood update; do
+    for package in blood blood-nvim blood-skill blood-skill-nix blood-vscode blood-zed tree-sitter-blood update; do
       targets+=("{{ flake }}#packages.$system.$package")
     done
     checks=$(nix eval --raw "{{ flake }}#checks.$system" --apply 'set: toString (builtins.attrNames set)')

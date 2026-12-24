@@ -21,7 +21,9 @@ GRAMMAR_BY_SUFFIX = {
     ".lua": "lua",
     ".nix": "nix",
     ".py": "python",
+    ".rs": "rust",
     ".sh": "bash",
+    ".toml": "toml",
     ".yaml": "yaml",
     ".yml": "yaml",
 }
