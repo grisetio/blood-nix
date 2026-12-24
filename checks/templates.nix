@@ -27,6 +27,9 @@ in
     for template in ${self.templates.app.path} ${self.templates.lib.path} ${self.templates.workspace.path}; do
       test "$(cat "$template/.envrc")" = "use flake"
       grep -Fq 'mkDevShell {src = ./.;}' "$template/flake.nix"
+      for instruction in '$BLOOD_NIX_SKILL/SKILL.md' 'nix develop' 'blood check' 'blood test' 'nix flake check' 'nix build --no-link' package.lock; do
+        grep -Fq "$instruction" "$template/AGENTS.md"
+      done
     done
     touch "$out"
   ''
