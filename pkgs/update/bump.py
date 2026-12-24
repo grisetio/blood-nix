@@ -20,12 +20,17 @@ REPO = "anomalyco/blood"
 API = "https://api.github.com"
 GIT_REMOTE = f"https://github.com/{REPO}.git"
 PIN = Path("pkgs/releases.json")
+README = Path("README.md")
 CHECKSUMS = "SHA256SUMS.txt"
 DISPATCH = Path("compiler/drive_core/toolchain/dispatch.blood")
 SEED = Path(".github/release/seed.json")
 ATTEMPTS = 4
 RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?", re.ASCII)
+README_ATTRIBUTE = re.compile(r"\bblood_\d+_\d+_\d+(?:_[0-9A-Za-z_]+)?\b", re.ASCII)
+README_RELEASE_KEY = re.compile(r'(?<=bloodReleases\.")' + VERSION.pattern + r'(?=")', re.ASCII)
+README_BUMP_COMMAND = re.compile(r"(just bump(?: --no-default)? )" + VERSION.pattern + r"\b", re.ASCII)
+README_EARLIEST_RELEASE = re.compile(r"(from `v)" + VERSION.pattern + r"(` on)", re.ASCII)
 COMMIT = re.compile(r"[0-9a-f]{40}", re.ASCII)
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}", re.ASCII)
 OLDEST_CHECKOUT_PIN = re.compile(r'^(?:pub |priv )?const OLDEST_CHECKOUT_PIN: str = "([^"]*)"$', re.MULTILINE)
@@ -347,6 +352,25 @@ def render(pins: dict[str, object]) -> str:
     return json.dumps(pins, indent=2) + "\n"
 
 
+def attribute_name(version: str) -> str:
+    return "blood_" + version.replace(".", "_").replace("-", "_")
+
+
+def sync_readme(text: str, default: str, earliest: str) -> str:
+    synced = README_ATTRIBUTE.sub(attribute_name(default), text)
+    synced = README_RELEASE_KEY.sub(default, synced)
+    synced = README_BUMP_COMMAND.sub(rf"\g<1>{default}", synced)
+    return README_EARLIEST_RELEASE.sub(rf"\g<1>{earliest}\g<2>", synced)
+
+
+def readme_for_pin(pin_path: Path) -> Path | None:
+    if pin_path.name == PIN.name and pin_path.parent.name == PIN.parent.name:
+        candidate = pin_path.parent.parent / README
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def bump(pin_path: Path, requested: str | None, *, set_default: bool) -> str:
     text = pin_path.read_text(encoding="utf-8")
     current = json.loads(text)
@@ -380,9 +404,19 @@ def bump(pin_path: Path, requested: str | None, *, set_default: bool) -> str:
     if set_default:
         updated["default"] = version
         updated["oldestPin"] = parse_oldest_pin((source.path / DISPATCH).read_text(encoding="utf-8"))
-    if render(updated) == text:
+    rendered = render(updated)
+    readme_path = readme_for_pin(pin_path)
+    earliest = next(iter(updated["releases"]))
+    readme_before = readme_path.read_text(encoding="utf-8") if readme_path is not None else None
+    readme_after = sync_readme(readme_before, updated["default"], earliest) if readme_before is not None else None
+    pin_changed = rendered != text
+    readme_changed = readme_after != readme_before
+    if not pin_changed and not readme_changed:
         return f"{pin_path} already pins Blood v{version}"
-    write_atomically(pin_path, render(updated))
+    if pin_changed:
+        write_atomically(pin_path, rendered)
+    if readme_changed and readme_path is not None and readme_after is not None:
+        write_atomically(readme_path, readme_after)
     if set_default:
         return f"{pin_path}: Blood v{current['default']} -> v{version}"
     return f"{pin_path}: added Blood v{version}; the default stays v{current['default']}"

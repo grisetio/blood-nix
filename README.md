@@ -1,16 +1,27 @@
 <p align="center">
-  <img src="assets/blood-nix.gif" alt="Hollow glass Nix logo filling with blood" width="176">
+  <img src="https://raw.githubusercontent.com/grisetio/blood-nix/assets/blood-nix.gif" alt="Hollow glass Nix logo filling with blood" width="160">
 </p>
 
-# blood-nix
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grisetio/blood-nix/assets/blood-nix-wordmark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/grisetio/blood-nix/assets/blood-nix-wordmark-light.svg">
+    <img src="https://raw.githubusercontent.com/grisetio/blood-nix/assets/blood-nix-wordmark-dark.svg" alt="BLOOD-NIX" width="219">
+  </picture>
+</p>
 
-Nix packages, modules, templates and a hermetic builder for the [Blood programming language](https://github.com/anomalyco/blood).
+<p align="center">
+  Hermetic Nix packages, modules, templates, and an offline builder for the <a href="https://github.com/anomalyco/blood">Blood programming language</a>.
+</p>
 
-| System | Compiler | Notes |
-|---|---|---|
-| `x86_64-linux` | Upstream release, patched for Nix | Needs an x86-64-v3 CPU |
-| `aarch64-linux` | Upstream release, patched for Nix | Needs Armv8.2 with dot product |
-| `aarch64-darwin` | Upstream release, unchanged | Needs macOS 15 or later |
+<p align="center">
+  <a href="https://github.com/grisetio/blood-nix/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/grisetio/blood-nix/ci.yml?branch=main&style=flat-square&label=CI&labelColor=090909&color=238636" alt="CI status"></a>
+  <a href="pkgs/releases.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgrisetio%2Fblood-nix%2Fmain%2Fpkgs%2Freleases.json&query=%24.default&prefix=v&label=blood&style=flat-square&labelColor=090909&color=dc1f3a" alt="Pinned Blood release"></a>
+  <a href="#platforms"><img src="https://img.shields.io/badge/systems-linux%20%C2%B7%20darwin-30363d?style=flat-square&labelColor=090909" alt="Supported systems: Linux and macOS"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=090909" alt="MIT license"></a>
+</p>
+
+---
 
 ## Quick start
 
@@ -28,7 +39,7 @@ nix develop
 blood test
 ```
 
-The templates are `app` (the default), `lib` and `workspace`. Each has a `flake.nix`, tests and a dev shell.
+The templates are `app` (the default), `lib`, and `workspace`. Each has a `flake.nix`, tests, and a dev shell.
 
 Add it to a flake:
 
@@ -41,22 +52,35 @@ Add it to a flake:
 }
 ```
 
+## Platforms
+
+| System | Compiler | Requirements |
+|---|---|---|
+| `x86_64-linux` | Upstream release, patched for Nix with bundled C headers | x86-64-v3 CPU |
+| `aarch64-linux` | Upstream release, patched for Nix with bundled C headers | Armv8.2 with dot product |
+| `aarch64-darwin` | Upstream release, Nix Clang and Apple SDK defaults | macOS 15 or later; programs link without Xcode |
+
 ## Outputs
+
+<details>
+<summary>All flake outputs (packages, modules, overlays, templates)</summary>
 
 | Output | What it provides |
 |---|---|
-| `packages.<system>.default`, `blood` | `blood`, `blood-dev` and the precompiled standard library |
+| `packages.<system>.default`, `blood` | `blood`, `blood-dev`, and the precompiled standard library |
 | `packages.<system>.blood-skill` | Upstream's agent skill, extracted from the release |
 | `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
 | `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
-| `legacyPackages.<system>.blood_0_0_21` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
-| `legacyPackages.<system>.bloodReleases` | The same packages by version, such as `bloodReleases."0.0.21"` |
+| `legacyPackages.<system>.blood_0_0_22` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
+| `legacyPackages.<system>.bloodReleases` | The same packages by version, such as `bloodReleases."0.0.22"` |
 | `lib.<system>.buildBloodPackage` | Offline builder for Blood packages |
-| `overlays.default` | `blood`, `blood-skill`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases` and the `blood_0_0_21` style attributes |
+| `overlays.default` | `blood`, `blood-skill`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_22` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
 | `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill |
-| `devShells.<system>.default` | Blood, Git and LLD, plus Clang on Linux |
+| `devShells.<system>.default` | Blood, Git, and LLD, plus Clang on Linux |
 | `templates.{app,lib,workspace}` | Starter projects |
+
+</details>
 
 ## Build a Blood package
 
@@ -70,12 +94,15 @@ blood-nix.lib.${system}.buildBloodPackage {
 
 This builds the `entry` from `package.blood` in release mode, runs `blood check` and `blood test`, and installs `$out/bin/app`.
 
+<details>
+<summary>Builder arguments and output layouts</summary>
+
 | Argument | Default | Meaning |
 |---|---|---|
 | `entry` | `null` | Entry point, such as `"app.main"`. A workspace needs one, because its root has no `package.blood`. |
 | `binName` | `pname` | Name of the installed file |
 | `target` | `null` | Value for `--target`, such as `"wasm32"` |
-| `emit` | `"exe"` | `"exe"`, `"cdylib"`, `"dylib"`, `"staticlib"` or `"source"` |
+| `emit` | `"exe"` | `"exe"`, `"cdylib"`, `"dylib"`, `"staticlib"`, or `"source"` |
 | `release` | `true` | Build with `--release`, or `--dev` when `false` |
 | `doCheck` | `true` | Run `blood check` and `blood test`. A package with no tests fails here. |
 | `doLint` | `false` | Run `blood lint` |
@@ -83,7 +110,7 @@ This builds the `entry` from `package.blood` in release mode, runs `blood check`
 | `extraTestFlags` | `[]` | More `blood test` arguments |
 | `depsHash` | `null` | Hash of the external packages in `package.lock` |
 
-Other attributes, such as `nativeBuildInputs`, `buildInputs`, `env`, `postInstall`, `passthru` and `meta`, go to `mkDerivation`.
+Other attributes, such as `nativeBuildInputs`, `buildInputs`, `env`, `postInstall`, `passthru`, and `meta`, go to `mkDerivation`.
 
 | Build | Installed file |
 |---|---|
@@ -92,6 +119,8 @@ Other attributes, such as `nativeBuildInputs`, `buildInputs`, `env`, `postInstal
 | `emit = "staticlib"` | `lib/lib<binName>.a` |
 | A WebAssembly target | `lib/<binName>.wasm` |
 | `emit = "source"` | `share/blood/<pname>/`, for a library with no program or C exports |
+
+</details>
 
 ### C libraries
 
@@ -137,25 +166,25 @@ Builds have no network access. If `blood pkg add` put a package in `package.lock
 
 Repeat this when `package.lock` changes. Workspace members need no hash.
 
-## Use another Blood release
+## Pin a specific Blood release
 
-`blood` is the default release. Earlier ones stay available from `v0.0.19` on:
+`blood` is the default release. Every attested release stays available from `v0.0.19` on:
 
 ```sh
-nix run github:grisetio/blood-nix#blood_0_0_21 -- --version
+nix run github:grisetio/blood-nix#blood_0_0_22 -- --version
 ```
 
-Each one is a full package with its own `buildBloodPackage` and `skill`, and the modules accept it as `package`:
+Each release is a full package with its own `buildBloodPackage` and `skill`, and the modules accept it as `package`:
 
 ```nix
-blood-nix.legacyPackages.${system}.blood_0_0_21.buildBloodPackage {
+blood-nix.legacyPackages.${system}.blood_0_0_22.buildBloodPackage {
   pname = "app";
   version = "0.1.0";
   src = ./.;
 }
 ```
 
-To choose by version string, use `blood-nix.legacyPackages.${system}.bloodReleases."0.0.21"`.
+To choose by version string, use `blood-nix.legacyPackages.${system}.bloodReleases."0.0.22"`.
 
 ## Install with a module
 
@@ -201,14 +230,17 @@ Every module has a `package` option. On Linux, each one also installs LLD.
 
 ## How the wrapper behaves
 
-- **Updates come from Nix.** `blood update`, `blood toolchain install` and `blood toolchain default` exit with status 2 and say what to do instead.
+- **Updates come from Nix.** `blood update`, `blood toolchain install`, and `blood toolchain default` exit with status 2 and say what to do instead.
 - **The installed compiler runs.** `BLOOD_TOOLCHAIN` defaults to `local`, so a project's `toolchain:` pin does not download another compiler. Set `BLOOD_TOOLCHAIN` to choose one yourself.
 - **Tools are there when you need them.** LLD follows your own `PATH`, so your version wins. `BLOOD_GIT` defaults to Nix's `git` so `blood pkg` does not hit macOS's `/usr/bin/git` shim inside sandboxed builds; set `BLOOD_GIT` to an absolute path to use a different Git.
 - **The right Clang is used.** `BLOOD_CC` defaults to Nix's wrapped `clang`, so programs build without a system compiler. A `clang` on your `PATH` is not used. To use another one, set `BLOOD_CC`.
 - **macOS programs link without Xcode.** `SDKROOT` defaults to Nix's Apple SDK. If you set `SDKROOT` or `DEVELOPER_DIR`, your choice wins. Blood still calls Apple's own tools for static libraries, and for dynamic libraries built without LTO, so those need the Xcode command line tools.
-- **C sources in external packages compile on Linux.** Blood lets an external package's C sources read only the package's own files and the headers beside the compiler. The default Clang therefore carries the glibc and Linux kernel headers. Blood still refuses headers from `buildInputs` in an external package ([anomalyco/blood#1775](https://github.com/anomalyco/blood/issues/1775)). C sources in your own package can use them.
+- **C sources in external packages compile on Linux.** Blood lets an external package's C sources read only the package's own files and the headers beside the compiler. The default Clang therefore carries the glibc and Linux kernel headers.
 - **WebAssembly builds work.** For WebAssembly targets on macOS, `BLOOD_CC` defaults to LLVM's unwrapped Clang, because the wrapped one is set up for macOS programs. Nix's hardening flags are off for these targets, because Clang rejects some of them.
-- **Android and iOS builds use their own toolchains.** For Android, iOS, Mac Catalyst, tvOS, visionOS and watchOS targets, the wrapper sets neither `BLOOD_CC` nor `SDKROOT`, so Blood finds the Android NDK or Xcode itself.
+- **Android and iOS builds use their own toolchains.** For Android, iOS, Mac Catalyst, tvOS, visionOS, and watchOS targets, the wrapper sets neither `BLOOD_CC` nor `SDKROOT`, so Blood finds the Android NDK or Xcode itself.
+
+> [!NOTE]
+> Blood still refuses headers from `buildInputs` inside external packages ([anomalyco/blood#1775](https://github.com/anomalyco/blood/issues/1775)). C sources in your own package can use them.
 
 Override the package to change the update policy:
 
@@ -222,16 +254,16 @@ blood-nix.packages.${system}.blood.override {
 
 ## Update Blood
 
-An automated workflow pins new releases, opens a pull request, and merges once CI passes on all three platforms. To pin a release by hand, run this in a checkout:
+An automated workflow checks for new releases every six hours, opens a pull request, and merges once CI passes on all three platforms. To pin a release by hand, run this in a checkout:
 
 ```sh
 just bump
-just bump 0.0.21
-just bump --no-default 0.0.21
+just bump 0.0.22
+just bump --no-default 0.0.22
 ```
 
-The first two also make the release the default. All of them need a signed-in [GitHub CLI](https://cli.github.com).
+The first two also make the release the default and keep the version examples in `README.md` in sync. All of them need a signed-in [GitHub CLI](https://cli.github.com).
 
 The updater pins only releases that pass `gh release verify`, which checks GitHub's signed attestation. The commit and the archive hashes come from that attestation, and the source comes from the attested commit instead of the tag. If a pinned release later changes upstream, the updater refuses it.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development, [CHANGELOG.md](CHANGELOG.md) for changes and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. This repository is under the [MIT license](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development, [CHANGELOG.md](CHANGELOG.md) for changes, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. This repository is under the [MIT license](LICENSE).

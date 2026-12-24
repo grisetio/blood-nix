@@ -59,7 +59,7 @@ jobs:
             pr_number=$(jq --raw-output '.[0].number' <<<"$pr_json")
             base_ref=$(jq --raw-output '.[0].baseRefName' <<<"$pr_json")
             commit_count=$(jq '.[0].commits | length' <<<"$pr_json")
-            pin_only=$(jq '[.[0].files[].path] == ["pkgs/releases.json"]' <<<"$pr_json")
+            pin_only=$(jq '([.[0].files[].path] | sort) as $files | $files == ["pkgs/releases.json"] or $files == ["README.md", "pkgs/releases.json"]' <<<"$pr_json")
             if [ "$base_ref" != "main" ] || [ "$commit_count" -ne 1 ] || [ "$pin_only" != "true" ]; then
               echo "Open update/blood PR #${pr_number} targets ${base_ref} or has extra commits/file changes; leaving it untouched"
               echo should_run=false >>"$GITHUB_OUTPUT"
@@ -126,7 +126,7 @@ jobs:
           if [ "$PROMOTE" = "true" ]; then
             python3 -I -B pkgs/update/bump.py "$VERSION"
           fi
-          if git diff --quiet -- pkgs/releases.json; then
+          if git diff --quiet -- pkgs/releases.json README.md; then
             echo changed=false >>"$GITHUB_OUTPUT"
           else
             echo changed=true >>"$GITHUB_OUTPUT"
@@ -137,7 +137,9 @@ jobs:
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
         with:
           token: ${{ steps.app-token.outputs.token }}
-          add-paths: pkgs/releases.json
+          add-paths: |
+            pkgs/releases.json
+            README.md
           base: main
           branch: update/blood
           delete-branch: true
