@@ -6,7 +6,7 @@ self: {
   ...
 }: let
   cfg = config.programs.blood;
-  inherit (pkgs.stdenv.hostPlatform) isLinux system;
+  inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux system;
   inherit (self.packages.${system}) tree-sitter-blood;
 
   skillDirectories = {
@@ -18,10 +18,23 @@ self: {
   selected = lib.filterAttrs (name: _: cfg.skill.targets.${name}) skillDirectories;
   skill = cfg.package.skill;
 
+  editorProgram = name:
+    if name == "zed"
+    then "zed-editor"
+    else name;
   editorConfigs = {
     neovim.programs.neovim.plugins = [cfg.editors.neovim.package];
 
     vscode.programs.vscode.profiles.${cfg.editors.vscode.profile}.extensions = [cfg.editors.vscode.package];
+
+    zed = {
+      xdg.dataFile = lib.mkIf isLinux {
+        "zed/extensions/installed/blood".source = cfg.editors.zed.package;
+      };
+      home.file = lib.mkIf isDarwin {
+        "Library/Application Support/Zed/extensions/installed/blood".source = cfg.editors.zed.package;
+      };
+    };
 
     helix = {
       programs.helix.languages = {
@@ -50,7 +63,7 @@ self: {
       };
     };
   };
-  supportedEditorConfigs = lib.filterAttrs (name: _: options.programs ? ${name}) editorConfigs;
+  supportedEditorConfigs = lib.filterAttrs (name: _: options.programs ? ${editorProgram name}) editorConfigs;
 in {
   options.programs.blood = {
     enable = lib.mkEnableOption "the Blood programming language";
@@ -111,6 +124,17 @@ in {
         };
       };
 
+      zed = {
+        enable = lib.mkEnableOption "Blood support in `programs.zed-editor`";
+
+        package = lib.mkOption {
+          type = lib.types.package;
+          default = self.packages.${system}.blood-zed;
+          defaultText = lib.literalExpression "blood-nix.packages.\${system}.blood-zed";
+          description = "Zed extension to install.";
+        };
+      };
+
       helix.enable = lib.mkEnableOption "Blood support in `programs.helix`";
     };
   };
@@ -126,8 +150,8 @@ in {
             }
           ]
           ++ map (name: {
-            assertion = cfg.editors.${name}.enable -> config.programs.${name}.enable or false;
-            message = "programs.blood.editors.${name}.enable is set, but programs.${name}.enable is not, so the editor would not load Blood support.";
+            assertion = cfg.editors.${name}.enable -> config.programs.${editorProgram name}.enable or false;
+            message = "programs.blood.editors.${name}.enable is set, but programs.${editorProgram name}.enable is not, so the editor would not load Blood support.";
           }) (builtins.attrNames editorConfigs);
         home = {
           packages = [cfg.package] ++ lib.optionals isLinux [pkgs.lld] ++ cfg.extraPackages;
