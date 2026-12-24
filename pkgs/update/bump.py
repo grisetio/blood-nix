@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Callable
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,25 +12,64 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Any, NamedTuple, TypeVar
 import urllib.error
 import urllib.request
 
 REPO = "anomalyco/blood"
 API = "https://api.github.com"
-PIN = Path("pkgs/pin.json")
+GIT_REMOTE = f"https://github.com/{REPO}.git"
+PIN = Path("pkgs/releases.json")
+CHECKSUMS = "SHA256SUMS.txt"
+DISPATCH = Path("compiler/drive_core/toolchain/dispatch.blood")
+SEED = Path(".github/release/seed.json")
 ATTEMPTS = 4
 RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?", re.ASCII)
+COMMIT = re.compile(r"[0-9a-f]{40}", re.ASCII)
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}", re.ASCII)
-ASSETS = {
-    "aarch64-darwin": "blood-{version}-macos-arm64.tar.gz",
-    "x86_64-linux": "blood-{version}-linux-x86_64.tar.gz",
-    "aarch64-linux": "blood-{version}-linux-arm64.tar.gz",
+OLDEST_CHECKOUT_PIN = re.compile(r'^(?:pub |priv )?const OLDEST_CHECKOUT_PIN: str = "([^"]*)"$', re.MULTILINE)
+TARGETS = {
+    "aarch64-darwin": "macos-arm64",
+    "x86_64-linux": "linux-x86_64",
+    "aarch64-linux": "linux-arm64",
 }
+Result = TypeVar("Result")
 
 
 class BumpError(Exception):
     pass
+
+
+class TransientError(BumpError):
+    pass
+
+
+class Attestation(NamedTuple):
+    commit: str
+    digests: dict[str, str]
+
+
+class Source(NamedTuple):
+    hash: str
+    path: Path
+
+
+def with_retries(operation: Callable[[], Result]) -> Result:
+    for attempt in range(1, ATTEMPTS):
+        try:
+            return operation()
+        except TransientError:
+            time.sleep(attempt)
+    return operation()
+
+
+def run(*command: str) -> bytes:
+    result = subprocess.run(command, capture_output=True)
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip() or f"exit status {result.returncode}"
+        raise TransientError(f"{' '.join(command)}: {detail}")
+    return result.stdout
 
 
 def fetch_bytes(url: str) -> bytes:
@@ -37,19 +78,18 @@ def fetch_bytes(url: str) -> bytes:
     if token and url.startswith(f"{API}/"):
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers)
-    for attempt in range(1, ATTEMPTS + 1):
+
+    def attempt() -> bytes:
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
-            if error.code not in RETRYABLE_STATUSES or attempt == ATTEMPTS:
-                raise BumpError(f"{url}: {error}") from error
-            time.sleep(attempt)
+            failure = TransientError if error.code in RETRYABLE_STATUSES else BumpError
+            raise failure(f"{url}: {error}") from error
         except OSError as error:
-            if attempt == ATTEMPTS:
-                raise BumpError(f"{url}: {error}") from error
-            time.sleep(attempt)
-    raise AssertionError("unreachable")
+            raise TransientError(f"{url}: {error}") from error
+
+    return with_retries(attempt)
 
 
 def parse_version(text: str) -> str:
@@ -59,12 +99,95 @@ def parse_version(text: str) -> str:
     return version
 
 
-def latest_version() -> str:
+def version_order(version: str) -> tuple[Any, ...]:
+    core, _, prerelease = version.partition("-")
+    numbers = tuple(int(part) for part in core.split("."))
+    if not prerelease:
+        return numbers, ((2,),)
+    return numbers, tuple((0, int(part)) if part.isdigit() else (1, part) for part in prerelease.split("."))
+
+
+def asset_name(system: str, version: str) -> str:
+    return f"blood-{version}-{TARGETS[system]}.tar.gz"
+
+
+def required_assets(version: str) -> set[str]:
+    return {CHECKSUMS, *(asset_name(system, version) for system in TARGETS)}
+
+
+def has_required_assets(release: dict[str, Any], version: str) -> bool:
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        return False
+    names = {asset.get("name") for asset in assets if isinstance(asset, dict)}
+    return required_assets(version).issubset(names)
+
+
+def latest_release_payload() -> dict[str, Any]:
     release = json.loads(fetch_bytes(f"{API}/repos/{REPO}/releases/latest"))
-    tag = release.get("tag_name") if isinstance(release, dict) else None
-    if not isinstance(tag, str):
+    if not isinstance(release, dict) or not isinstance(release.get("tag_name"), str):
         raise BumpError("the latest GitHub release has no tag_name")
-    return parse_version(tag)
+    return release
+
+
+def latest_version() -> str:
+    return parse_version(latest_release_payload()["tag_name"])
+
+
+def published_releases_payload() -> list[dict[str, Any]]:
+    payload = json.loads(fetch_bytes(f"{API}/repos/{REPO}/releases?per_page=100"))
+    if not isinstance(payload, list):
+        raise BumpError("the GitHub releases response is not a list")
+    return [entry for entry in payload if isinstance(entry, dict)]
+
+
+def plan_updates(
+    current: dict[str, Any],
+    published: list[dict[str, Any]],
+    latest: dict[str, Any] | None,
+    requested: str | None,
+) -> dict[str, object]:
+    if requested is not None:
+        target = parse_version(requested)
+    else:
+        if latest is None or not isinstance(latest.get("tag_name"), str):
+            raise BumpError("the latest GitHub release has no tag_name")
+        target = parse_version(latest["tag_name"])
+        if not has_required_assets(latest, target):
+            return {
+                "ready": False,
+                "current": current["default"],
+                "target": target,
+                "missing": [],
+                "promote": False,
+            }
+    floor = version_order(current["oldestPin"])
+    target_key = version_order(target)
+    pinned = set(current["releases"])
+    missing: set[str] = set()
+    for entry in published:
+        if entry.get("draft") or entry.get("prerelease"):
+            continue
+        tag = entry.get("tag_name")
+        if not isinstance(tag, str):
+            continue
+        candidate = tag.removeprefix("v")
+        if not VERSION.fullmatch(candidate) or candidate == target or candidate in pinned:
+            continue
+        if version_order(candidate) < floor:
+            continue
+        if requested is not None and version_order(candidate) > target_key:
+            continue
+        if has_required_assets(entry, candidate):
+            missing.add(candidate)
+    promote = target != current["default"] or target not in pinned
+    return {
+        "ready": True,
+        "current": current["default"],
+        "target": target,
+        "missing": sorted(missing, key=version_order),
+        "promote": promote,
+    }
 
 
 def parse_checksums(payload: bytes) -> dict[str, str]:
@@ -75,9 +198,9 @@ def parse_checksums(payload: bytes) -> dict[str, str]:
         digest, _, name = line.strip().partition(" ")
         name = name.strip().removeprefix("*")
         if not SHA256_HEX.fullmatch(digest) or not name:
-            raise BumpError(f"SHA256SUMS.txt line {number} is not '<sha256>  <file>': {line!r}")
+            raise BumpError(f"{CHECKSUMS} line {number} is not '<sha256>  <file>': {line!r}")
         if digests.setdefault(name, digest.lower()) != digest.lower():
-            raise BumpError(f"SHA256SUMS.txt lists two digests for {name}")
+            raise BumpError(f"{CHECKSUMS} lists two digests for {name}")
     return digests
 
 
@@ -87,7 +210,74 @@ def hex_to_sri(digest: str) -> str:
     return "sha256-" + base64.b64encode(bytes.fromhex(digest)).decode("ascii")
 
 
-def source_sri(version: str) -> str:
+def verify_release(version: str) -> bytes:
+    return with_retries(lambda: run("gh", "release", "verify", f"v{version}", "--repo", REPO, "--format", "json"))
+
+
+def parse_attestation(payload: bytes, version: str) -> Attestation:
+    tag = f"v{version}"
+    release = f"pkg:github/{REPO}@{tag}"
+    try:
+        statement = json.loads(payload)["verificationResult"]["statement"]
+        predicate = statement["predicate"]
+        if predicate["repository"] != REPO:
+            raise BumpError(f"the attestation for {tag} is for repository {predicate['repository']!r}, not {REPO}")
+        if predicate["tag"] != tag:
+            raise BumpError(f"the attestation for {tag} is for tag {predicate['tag']!r}")
+        commits = [subject["digest"]["sha1"] for subject in statement["subject"] if subject.get("uri") == release]
+        assets = [(subject["name"], subject["digest"]["sha256"]) for subject in statement["subject"] if "name" in subject]
+    except (AttributeError, KeyError, TypeError) as error:
+        raise BumpError(f"the attestation for {tag} has an unexpected shape: {error!r}") from error
+    if len(commits) != 1 or not isinstance(commits[0], str) or not COMMIT.fullmatch(commits[0]):
+        raise BumpError(f"the attestation for {tag} does not name one commit for {release}: {commits}")
+    digests: dict[str, str] = {}
+    for name, digest in assets:
+        if not isinstance(digest, str) or not SHA256_HEX.fullmatch(digest):
+            raise BumpError(f"the attestation for {tag} has no SHA-256 digest for {name}: {digest!r}")
+        if digests.setdefault(name, digest.lower()) != digest.lower():
+            raise BumpError(f"the attestation for {tag} lists two digests for {name}")
+    return Attestation(commits[0], digests)
+
+
+def fetch_checksums(version: str, attested: dict[str, str]) -> dict[str, str]:
+    payload = fetch_bytes(f"https://github.com/{REPO}/releases/download/v{version}/{CHECKSUMS}")
+    if hashlib.sha256(payload).hexdigest() != attested.get(CHECKSUMS):
+        raise BumpError(f"{CHECKSUMS} for v{version} does not match its attested digest")
+    return parse_checksums(payload)
+
+
+def build_platforms(version: str, attested: dict[str, str], checksums: dict[str, str]) -> dict[str, dict[str, str]]:
+    platforms: dict[str, dict[str, str]] = {}
+    for system in TARGETS:
+        asset = asset_name(system, version)
+        if asset not in attested:
+            raise BumpError(f"v{version} has no attested {asset}, which {system} needs")
+        if checksums.get(asset) != attested[asset]:
+            raise BumpError(f"{CHECKSUMS} and the attestation for v{version} disagree on {asset}")
+        platforms[system] = {"asset": asset, "hash": hex_to_sri(attested[asset])}
+    return platforms
+
+
+def read_tagged_commit(version: str) -> bytes:
+    with tempfile.TemporaryDirectory() as directory:
+        git = ("git", "--git-dir", directory)
+        run(*git, "init", "--quiet", "--bare")
+        fetch = (*git, "fetch", "--quiet", "--depth=1", "--no-tags", "--filter=tree:0", GIT_REMOTE)
+        with_retries(lambda: run(*fetch, f"refs/tags/v{version}"))
+        return run(*git, "cat-file", "commit", "FETCH_HEAD^{commit}")
+
+
+def commit_id(body: bytes) -> str:
+    return hashlib.sha1(b"commit " + str(len(body)).encode() + b"\0" + body).hexdigest()
+
+
+def encode_commit_object(body: bytes, commit: str) -> str:
+    if commit_id(body) != commit:
+        raise BumpError(f"the fetched commit object hashes to {commit_id(body)}, not the attested commit {commit}")
+    return base64.b64encode(body).decode("ascii")
+
+
+def prefetch_source(commit: str) -> Source:
     result = subprocess.run(
         [
             "nix",
@@ -99,23 +289,39 @@ def source_sri(version: str) -> str:
             "--unpack",
             "--name",
             "source",
-            f"https://github.com/{REPO}/archive/refs/tags/v{version}.tar.gz",
+            f"https://github.com/{REPO}/archive/{commit}.tar.gz",
         ],
         stdout=subprocess.PIPE,
         text=True,
         check=True,
     )
-    return json.loads(result.stdout)["hash"]
+    prefetched = json.loads(result.stdout)
+    return Source(prefetched["hash"], Path(prefetched["storePath"]))
 
 
-def build_pin(version: str, digests: dict[str, str], source_hash: str) -> dict[str, object]:
-    platforms: dict[str, dict[str, str]] = {}
-    for system, template in ASSETS.items():
-        asset = template.format(version=version)
-        if asset not in digests:
-            raise BumpError(f"v{version} has no {asset} in SHA256SUMS.txt, which {system} needs")
-        platforms[system] = {"asset": asset, "hash": hex_to_sri(digests[asset])}
-    return {"version": version, "sourceHash": source_hash, "platforms": platforms}
+def parse_oldest_pin(text: str) -> str:
+    pins = OLDEST_CHECKOUT_PIN.findall(text)
+    if len(pins) != 1:
+        raise BumpError(f"{DISPATCH} defines OLDEST_CHECKOUT_PIN {len(pins)} times instead of once")
+    return parse_version(pins[0])
+
+
+def parse_seed(text: str) -> dict[str, object]:
+    try:
+        seed = json.loads(text)
+        version = parse_version(seed["tag"])
+        digests = {system: seed["sha256"][target] for system, target in TARGETS.items() if target in seed["sha256"]}
+        hashes = {system: hex_to_sri(digest) for system, digest in digests.items()}
+    except (AttributeError, KeyError, TypeError) as error:
+        raise BumpError(f"{SEED} has an unexpected shape: {error!r}") from error
+    if not hashes:
+        raise BumpError(f"{SEED} has no digest for {', '.join(TARGETS.values())}")
+    return {"version": version, "hashes": hashes}
+
+
+def read_seed(source: Path) -> dict[str, object] | None:
+    path = source / SEED
+    return parse_seed(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
 def find_pin(start: Path) -> Path:
@@ -137,24 +343,67 @@ def write_atomically(path: Path, text: str) -> None:
         raise
 
 
-def bump(pin_path: Path, requested: str | None) -> str:
-    current = json.loads(pin_path.read_text(encoding="utf-8"))
+def render(pins: dict[str, object]) -> str:
+    return json.dumps(pins, indent=2) + "\n"
+
+
+def bump(pin_path: Path, requested: str | None, *, set_default: bool) -> str:
+    text = pin_path.read_text(encoding="utf-8")
+    current = json.loads(text)
     version = parse_version(requested) if requested else latest_version()
-    digests = parse_checksums(fetch_bytes(f"https://github.com/{REPO}/releases/download/v{version}/SHA256SUMS.txt"))
-    pin = build_pin(version, digests, source_sri(version))
-    if pin == current:
+
+    attestation = parse_attestation(verify_release(version), version)
+    platforms = build_platforms(version, attestation.digests, fetch_checksums(version, attestation.digests))
+    commit_object = encode_commit_object(read_tagged_commit(version), attestation.commit)
+    source = prefetch_source(attestation.commit)
+    release: dict[str, object] = {
+        "commit": attestation.commit,
+        "commitObject": commit_object,
+        "sourceHash": source.hash,
+        "platforms": platforms,
+    }
+    seed = read_seed(source.path)
+    if seed is not None:
+        release["seed"] = seed
+
+    pinned = current["releases"].get(version, release)
+    changed = sorted(key for key in {**pinned, **release} if pinned.get(key) != release.get(key))
+    if changed:
+        raise BumpError(f"{pin_path} already pins v{version} with another {', '.join(changed)}; a published release must not change")
+
+    releases = {**current["releases"], version: release}
+    updated = {
+        "default": current["default"],
+        "oldestPin": current["oldestPin"],
+        "releases": {key: releases[key] for key in sorted(releases, key=version_order)},
+    }
+    if set_default:
+        updated["default"] = version
+        updated["oldestPin"] = parse_oldest_pin((source.path / DISPATCH).read_text(encoding="utf-8"))
+    if render(updated) == text:
         return f"{pin_path} already pins Blood v{version}"
-    write_atomically(pin_path, json.dumps(pin, indent=2) + "\n")
-    return f"{pin_path}: Blood v{current['version']} -> v{version}"
+    write_atomically(pin_path, render(updated))
+    if set_default:
+        return f"{pin_path}: Blood v{current['default']} -> v{version}"
+    return f"{pin_path}: added Blood v{version}; the default stays v{current['default']}"
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="blood-nix-update", description="Pin a Blood release in a blood-nix checkout.")
     parser.add_argument("version", nargs="?", help="release version or tag (default: the latest release)")
+    parser.add_argument("--no-default", action="store_true", help="add the release without making it the default")
+    parser.add_argument("--plan", action="store_true", help="print the pending update plan as JSON without modifying files")
     parser.add_argument("--pin", type=Path, help=f"pin file to update (default: {PIN} in this checkout)")
     options = parser.parse_args(argv)
     try:
-        print(bump(options.pin or find_pin(Path.cwd()), options.version))
+        pin_path = options.pin or find_pin(Path.cwd())
+        if options.plan:
+            current = json.loads(pin_path.read_text(encoding="utf-8"))
+            latest = None if options.version else latest_release_payload()
+            published = published_releases_payload()
+            print(json.dumps(plan_updates(current, published, latest, options.version)))
+        else:
+            print(bump(pin_path, options.version, set_default=not options.no_default))
     except (BumpError, OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"blood-nix-update: {error}", file=sys.stderr)
         return 1

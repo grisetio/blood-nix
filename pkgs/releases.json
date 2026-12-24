@@ -1,0 +1,111 @@
+{
+  "default": "0.0.22",
+  "oldestPin": "0.0.20",
+  "releases": {
+    "0.0.19": {
+      "commit": "2d107f137191b2c89b36998034017627a48fbf34",
+      "commitObject": "dHJlZSA3NDkwZWE2MjVmZGY3NWI2MjM3ZTdmZTg3ZTdmZTE0MDAxZjlkYmI1CnBhcmVudCA1YTM0NDExYmI1NDI0OGQ4MjExNTkwMjhmZWRkMzdkZTkxZjcyNmVjCmF1dGhvciBLaXQgTGFuZ3RvbiA8a2l0Lmxhbmd0b25AZ21haWwuY29tPiAxNzk3OTY4ODc0IC0wODAwCmNvbW1pdHRlciBLaXQgTGFuZ3RvbiA8a2l0Lmxhbmd0b25AZ21haWwuY29tPiAxNzk3OTY4ODc0IC0wODAwCgpSZWxlYXNlIEJsb29kIDAuMC4xOQo=",
+      "sourceHash": "sha256-fkkoHXXP4HP/PY4C1gzUXuVzPj5fdqMgUkXZyRf23iE=",
+      "platforms": {
+        "aarch64-darwin": {
+          "asset": "blood-0.0.19-macos-arm64.tar.gz",
+          "hash": "sha256-fLtV2uWdciTi0fscaiBKTTYBBcJY96ig5GNjfO2SISg="
+        },
+        "x86_64-linux": {
+          "asset": "blood-0.0.19-linux-x86_64.tar.gz",
+          "hash": "sha256-HtnBoi8mpd4EkBoM0qxOXchvx03BFRIx0wzAH4ihucg="
+        },
+        "aarch64-linux": {
+          "asset": "blood-0.0.19-linux-arm64.tar.gz",
+          "hash": "sha256-JI0XnE1CwjigWrhQi13iye4yeCKQUyJ06AVjk+RtHpA="
+        }
+      },
+      "seed": {
+        "version": "0.0.18",
+        "hashes": {
+          "aarch64-darwin": "sha256-idrpypdfZ3HeDVnO5T1L/rtlDOrtB87e0viNcK9KOts=",
+          "x86_64-linux": "sha256-7CSYrg5FRwRo5F+Vob+ZJSUX+iDx7uHhRgI4fDadAQE="
+        }
+      }
+    },
+    "0.0.20": {
+      "commit": "aca318dd3399d2e5fd63f1c4ac201eb34419c615",
+      "commitObject": "dHJlZSAyYTQ1ODgzMjgxNzcyMTIyZGY1YzU4ZGY3ZDRhYmJmOTRhY2U0MDAwCnBhcmVudCBiODM0MTM0MTA1Mzc5OTg3NTE0OTU1MTk1YmMxOTE0M2IyZmNkMTlhCmF1dGhvciBLaXQgTGFuZ3RvbiA8a2l0Lmxhbmd0b25AZ21haWwuY29tPiAxNzk4MDIzMjEyIC0wODAwCmNvbW1pdHRlciBLaXQgTGFuZ3RvbiA8a2l0Lmxhbmd0b25AZ21haWwuY29tPiAxNzk4MDIzMjEyIC0wODAwCgpyZWxlYXNlOiBwcmVwYXJlIHYwLjAuMjAK",
+      "sourceHash": "sha256-RkPexNHGgn8bID0+2mP7otw2nbxBY3uH7w0r8uy3XQQ=",
+      "platforms": {
+        "aarch64-darwin": {
+          "asset": "blood-0.0.20-macos-arm64.tar.gz",
+          "hash": "sha256-N9yIOi13pTMVJjMdo6/BDteW66rnOcXWduBWFPPNTZI="
+        },
+        "x86_64-linux": {
+          "asset": "blood-0.0.20-linux-x86_64.tar.gz",
+          "hash": "sha256-hMVuuvkEPev7NG7LHhRjv+WPla1TOITysmuJDX19kcc="
+        },
+        "aarch64-linux": {
+          "asset": "blood-0.0.20-linux-arm64.tar.gz",
+          "hash": "sha256-CnQ6dSvJV3u4jztKc8oVkCX1OX2JN1TIaK2uwXmbKAw="
+        }
+      },
+      "seed": {
+        "version": "0.0.19",
+        "hashes": {
+          "aarch64-darwin": "sha256-fLtV2uWdciTi0fscaiBKTTYBBcJY96ig5GNjfO2SISg=",
+          "x86_64-linux": "sha256-HtnBoi8mpd4EkBoM0qxOXchvx03BFRIx0wzAH4ihucg="
+        }
+      }
+    },
+    "0.0.21": {
+      "commit": "37743b769c9addf5c6ed0357caede6d6e8979992",
+      "commitObject": "dHJlZSAzYWEwMDcyZmFjNmVlMmEzYTE1YjE1Y2IzZDQ2ODYzNmJhMmJkNTVkCnBhcmVudCAwZDViY2QxMDdmZDAxNWM1YTdjZjhlOWIzMzQ5OWU2NTljMjgwN2I3CmF1dGhvciBEYW4gU21vbHNreSA8Nzg5NDI4MzUrVGFycXVpbmVuQHVzZXJzLm5vcmVwbHkuZ2l0aHViLmNvbT4gMTc5ODA2MTcxNSAtMDUwMApjb21taXR0ZXIgR2l0SHViIDxub3JlcGx5QGdpdGh1Yi5jb20+IDE3OTgwNjE3MTUgKzAwMDAKZ3Bnc2lnIC0tLS0tQkVHSU4gUEdQIFNJR05BVFVSRS0tLS0tCiAKIHdzRmNCQUFCQ0FBUUJRSnJMRDZUQ1JDMWFRN3V1NVVobEFBQW9FZ1FBQWRCc3JFWHI1dlRxN3JsaS9XeXNjM1AKIFJPNzZzMklWa2JGV2c0OEVCMWdoL3NpdkVaSHA0WFZWb0l2S3RjMjRiK2hRZ0I2a2E2Rmt1cjlrRkhGc0JZajYKIHQwbFNwMkQ1T01Nd3g5U3k0RUY4Tmt6RDMzQUpYRFAyYk5ZNDBoOU1MWDR5ZHNpL2oyRHNnMEk1U3BSb05qMi8KIHNJUjZLd09kOTE2c1J0aWNLdlZkZ2V5OXdTdHA0b2txNDd6NDgwek1Ud2dROUhYbnBGYUJTaTY0ZzhPQVdreHEKIFBZbGJZV0NUS2UwQnVYRXhlRmFnSW9yZkRxUW1UdmZ2Wlg3clNnODFaZXlpM2dMdGcvdlhKVE55SU15Vys5MmwKIHd0U2ZiRzRMblpXeWdTNFlVWkxTQ29HL1ZMZjdOQWxoTWhxTW0zZWthUHk4Y0JMYURmYUhrcFJTMmVvcWh6bGQKIHJNcFR3Y04vMmZNZUh4VnNqam0wMFFYOWFQay9Yc09zVVRwZDJZMlJvVWxMTUZ4RUFiZWltcE5CVzUrZis2bWsKIGh5SVJVekpoV2Q1NzRINU1sa3FrUGFRYld3WG80c2R2TkJWT2tiQi9ENG0zN2dhZzlEUFNZdHFRc3dqcDNaSVQKIGtUSTZSSzUweTdDZWttWUQ2alViYkNpZWRjQnhvVWk3RjJJMzZyRHNWZkc0eXJCOU13cDVNQUlPKzJZdUN4M00KIGpXMG9NSW9hV1pKcUJQQ1JJV3d1RUw2dlV4aW94STdXLzZNTTNxaWl0K0JWYVVQRE5HTjhJelF5bmdsMkpvSzUKIHppa0pmb1Q4eFJFcU9ZVlFoeUhNWGQyc3N4Y3V2M0pGQ1FrM3NTd00vbFJFVkJuYWc3N1NpN2ljUUlkbHVTYVEKIDdVRzJFbDUrc3k1SC85ZUxoSW0xCiA9STlQVAogLS0tLS1FTkQgUEdQIFNJR05BVFVSRS0tLS0tCiAKCmZpeCh1aS5hbmRyb2lkKTogc2V0IHN5c3RlbSBiYXIgY29udHJhc3QgZnJvbSB0aGUgZnJhbWUgKCMyOTQ5KQ==",
+      "sourceHash": "sha256-nAwCPF72hfZpBt4WI1nAnGF8cLv1bdAKvuy/AJFdlBw=",
+      "platforms": {
+        "aarch64-darwin": {
+          "asset": "blood-0.0.21-macos-arm64.tar.gz",
+          "hash": "sha256-bpq0juQCu+wtIqxfz0FKsB0v5frsWlLGIE3x0pkkX1o="
+        },
+        "x86_64-linux": {
+          "asset": "blood-0.0.21-linux-x86_64.tar.gz",
+          "hash": "sha256-0E2lBSYUqDXYiouPjmpJ0aA1G9uNILBCj3HTlyR6tTw="
+        },
+        "aarch64-linux": {
+          "asset": "blood-0.0.21-linux-arm64.tar.gz",
+          "hash": "sha256-a2ThYWIYwWDk1CeIz1Wb/4gfRUtFfmDn35b2D/opiHA="
+        }
+      },
+      "seed": {
+        "version": "0.0.19",
+        "hashes": {
+          "aarch64-darwin": "sha256-fLtV2uWdciTi0fscaiBKTTYBBcJY96ig5GNjfO2SISg=",
+          "x86_64-linux": "sha256-HtnBoi8mpd4EkBoM0qxOXchvx03BFRIx0wzAH4ihucg="
+        }
+      }
+    },
+    "0.0.22": {
+      "commit": "0d07ddcf89721ce27cff19f8a346029fc0f28937",
+      "commitObject": "dHJlZSA3YWU1ODY3MTEwZWNjYzRkNDFmNGNjZjM2Y2JjODMwYWQ0NTQ2NDQ5CnBhcmVudCAyNjE5YWUyOTUzZTA3YjAyZGM3OWNhOTA0OTg2NzEzZGMzMTg2MDMxCmF1dGhvciBLaXQgTGFuZ3RvbiA8a2l0Lmxhbmd0b25AZ21haWwuY29tPiAxNzk4MDg4NTczICswMDAwCmNvbW1pdHRlciBLaXQgTGFuZ3RvbiA8a2l0Lmxhbmd0b25AZ21haWwuY29tPiAxNzk4MDg4NTczICswMDAwCgpyZWxlYXNlOiBwcmVwYXJlIHYwLjAuMjIK",
+      "sourceHash": "sha256-cKTClYp7lGg7g7yUDybvZFtJP488VRgGp9hx7z3NXhI=",
+      "platforms": {
+        "aarch64-darwin": {
+          "asset": "blood-0.0.22-macos-arm64.tar.gz",
+          "hash": "sha256-wlmQ7/F4ffChvgSmYXP19Gwy0MnJB2bsOyinDW8X1cQ="
+        },
+        "x86_64-linux": {
+          "asset": "blood-0.0.22-linux-x86_64.tar.gz",
+          "hash": "sha256-8hiUUldZZ/ANdU6KnGfcapFfnY6BELZVFNz1JUfiC3s="
+        },
+        "aarch64-linux": {
+          "asset": "blood-0.0.22-linux-arm64.tar.gz",
+          "hash": "sha256-KkART/E3CX6jkQNR+IWXYnEq9WfV1Dh8z5LtFQcdpGg="
+        }
+      },
+      "seed": {
+        "version": "0.0.21",
+        "hashes": {
+          "aarch64-darwin": "sha256-bpq0juQCu+wtIqxfz0FKsB0v5frsWlLGIE3x0pkkX1o=",
+          "x86_64-linux": "sha256-0E2lBSYUqDXYiouPjmpJ0aA1G9uNILBCj3HTlyR6tTw=",
+          "aarch64-linux": "sha256-a2ThYWIYwWDk1CeIz1Wb/4gfRUtFfmDn35b2D/opiHA="
+        }
+      }
+    }
+  }
+}

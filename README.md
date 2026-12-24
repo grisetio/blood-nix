@@ -48,9 +48,11 @@ Add it to a flake:
 | `packages.<system>.default`, `blood` | `blood`, `blood-dev` and the precompiled standard library |
 | `packages.<system>.blood-skill` | Upstream's agent skill, extracted from the release |
 | `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
-| `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which pins a release in a checkout of this repository |
+| `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
+| `legacyPackages.<system>.blood_0_0_21` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
+| `legacyPackages.<system>.bloodReleases` | The same packages by version, such as `bloodReleases."0.0.21"` |
 | `lib.<system>.buildBloodPackage` | Offline builder for Blood packages |
-| `overlays.default` | `blood`, `blood-skill`, `tree-sitter-blood` and `buildBloodPackage` |
+| `overlays.default` | `blood`, `blood-skill`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases` and the `blood_0_0_21` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
 | `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill |
 | `devShells.<system>.default` | Blood, Git and LLD, plus Clang on Linux |
@@ -135,6 +137,26 @@ Builds have no network access. If `blood pkg add` put a package in `package.lock
 
 Repeat this when `package.lock` changes. Workspace members need no hash.
 
+## Use another Blood release
+
+`blood` is the default release. Earlier ones stay available from `v0.0.19` on:
+
+```sh
+nix run github:grisetio/blood-nix#blood_0_0_21 -- --version
+```
+
+Each one is a full package with its own `buildBloodPackage` and `skill`, and the modules accept it as `package`:
+
+```nix
+blood-nix.legacyPackages.${system}.blood_0_0_21.buildBloodPackage {
+  pname = "app";
+  version = "0.1.0";
+  src = ./.;
+}
+```
+
+To choose by version string, use `blood-nix.legacyPackages.${system}.bloodReleases."0.0.21"`.
+
 ## Install with a module
 
 NixOS and nix-darwin take the same options. Import `nixosModules.default` or `darwinModules.default`:
@@ -204,7 +226,12 @@ An automated workflow pins new releases, opens a pull request, and merges once C
 
 ```sh
 just bump
-just bump 0.0.19
+just bump 0.0.21
+just bump --no-default 0.0.21
 ```
+
+The first two also make the release the default. All of them need a signed-in [GitHub CLI](https://cli.github.com).
+
+The updater pins only releases that pass `gh release verify`, which checks GitHub's signed attestation. The commit and the archive hashes come from that attestation, and the source comes from the attested commit instead of the tag. If a pinned release later changes upstream, the updater refuses it.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development, [CHANGELOG.md](CHANGELOG.md) for changes and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. This repository is under the [MIT license](LICENSE).
