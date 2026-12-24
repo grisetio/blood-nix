@@ -1,0 +1,7 @@
+// Package { toolchain: "0.0.1" }
+Package {
+    name: "app"
+    version: "0.1.0" // toolchain: "0.0.2"
+    entry: "app.main"
+    toolchain: "0.0.21"
+}

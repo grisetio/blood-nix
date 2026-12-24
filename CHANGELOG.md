@@ -9,9 +9,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Every attested Blood release since `v0.0.19`, as `legacyPackages.<system>.blood_0_0_19` and so on, and by version in `legacyPackages.<system>.bloodReleases`. The overlay has both.
 - `blood-nix-update --no-default`, which pins a release without making it the default.
 - `commit`, `commitObject`, `oldestPin` and `seed` on the `blood` package.
+- `lib.<system>.mkDevShell`, a dev shell with the compiler a project pins and the matching agent skill in `BLOOD_NIX_SKILL`.
+- `lib.<system>.selectBlood`, which returns the Blood package a project pins.
+- `toolchain`, `lockFile`, `allowOldToolchain` and `blood` arguments for `buildBloodPackage`.
 
 ### Changed
 
+- `lib.<system>.buildBloodPackage` and the overlay's `buildBloodPackage` use the release that `workspace.blood`, `package.blood` or `package.lock` pins. They used to build every project with the default release. A pin that blood-nix does not have, or one below Blood's security floor, is now an error.
+- The templates' dev shells use the compiler the project pins.
 - `blood-nix-update` pins only releases that pass `gh release verify`, and refuses to change a release that is already pinned. It now needs a signed-in GitHub CLI or `GH_TOKEN`.
 - Sources come from the attested commit instead of the tag.
 - `pkgs/releases.json` replaces `pkgs/pin.json` and keeps earlier releases.

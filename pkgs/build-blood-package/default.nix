@@ -1,14 +1,19 @@
 {
   lib,
-  blood,
+  boundBlood ? null,
   cacert,
   callPackage,
   clangStdenv,
+  selectBlood,
   stdenvNoCC,
 }: {
   pname,
   version,
   src,
+  blood ? boundBlood,
+  lockFile ? null,
+  toolchain ? null,
+  allowOldToolchain ? false,
   entry ? null,
   binName ? pname,
   target ? null,
@@ -26,6 +31,7 @@
   meta ? {},
   ...
 } @ args: let
+  compiler = selectBlood {inherit allowOldToolchain blood lockFile src toolchain;};
   lld = callPackage ../lld.nix {};
 
   targetStartsWith = lib.any (prefix: target != null && lib.hasPrefix prefix target);
@@ -87,7 +93,7 @@
       stdenvNoCC.mkDerivation ({
           name = "${pname}-${version}-blood-deps";
           inherit src;
-          nativeBuildInputs = [blood];
+          nativeBuildInputs = [compiler];
           dontConfigure = true;
           dontBuild = true;
           dontFixup = true;
@@ -135,19 +141,23 @@ in
       dontStrip = target != null;
     }
     // removeAttrs args [
+      "allowOldToolchain"
       "binName"
+      "blood"
       "depsHash"
       "doLint"
       "emit"
       "entry"
       "extraBuildFlags"
       "extraTestFlags"
+      "lockFile"
       "release"
       "target"
+      "toolchain"
     ]
     // {
       inherit bloodDeps buildInputs;
-      nativeBuildInputs = [blood lld] ++ nativeBuildInputs;
+      nativeBuildInputs = [compiler lld] ++ nativeBuildInputs;
       doCheck = doCheck || doLint;
 
       env =
@@ -213,10 +223,10 @@ in
         runHook postInstall
       '';
 
-      passthru = {inherit blood;} // passthru;
+      passthru = {blood = compiler;} // passthru;
 
       meta =
-        {inherit (blood.meta) platforms;}
+        {inherit (compiler.meta) platforms;}
         // lib.optionalAttrs isProgram {mainProgram = binName;}
         // meta;
     }

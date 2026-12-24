@@ -8,6 +8,7 @@
   lld,
   release,
   runtimeShell,
+  selectBlood,
   stdenvNoCC,
   allowSelfUpdate ? false,
   updateHint ? "update your blood-nix flake input",
@@ -64,7 +65,10 @@ in
         inherit blood-skill;
         readme = ../../README.md;
       };
-      buildBloodPackage = callPackage ../build-blood-package {blood = finalAttrs.finalPackage;};
+      buildBloodPackage = callPackage ../build-blood-package {
+        inherit selectBlood;
+        boundBlood = finalAttrs.finalPackage;
+      };
     };
 
     meta = {
