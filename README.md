@@ -72,7 +72,7 @@ Add it to a flake:
 | `packages.<system>.blood-skill-nix` | The same skill, changed for Blood installed with Nix |
 | `packages.<system>.blood-nvim` | Neovim plugin with filetype detection, Tree-sitter highlighting, and the language server |
 | `packages.<system>.blood-vscode` | VS Code extension `anomalyco.blood`, for syntax highlighting |
-| `packages.<system>.blood-zed` | Zed extension with a compiled WebAssembly Tree-sitter grammar |
+| `packages.<system>.blood-zed` | Zed extension with a WebAssembly Tree-sitter grammar and the language server |
 | `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
 | `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
 | `legacyPackages.<system>.blood_0_0_22` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
@@ -296,16 +296,32 @@ The Home Manager module can add Blood support to editors that Home Manager manag
 |---|---|---|
 | `neovim` | `programs.neovim.enable` | Filetype detection, Tree-sitter highlighting, and the language server |
 | `vscode` | `programs.vscode.enable` | Syntax highlighting, in the profile that `editors.vscode.profile` names. Upstream's extension has no language server yet. |
-| `zed` | `programs.zed-editor.enable` | Tree-sitter highlighting, indentation, bracket matching, and the outline. Upstream's extension has no language server yet. |
+| `zed` | `programs.zed-editor.enable` | Tree-sitter highlighting, indentation, bracket matching, the outline, and the language server |
 | `helix` | `programs.helix.enable` | Tree-sitter highlighting, indentation, and the language server |
 
-Neovim and Helix run `blood lsp` with the `blood` on your `PATH`. Start the editor in a project's dev shell to use the compiler that the project pins.
+Neovim, Zed, and Helix run `blood lsp` with the `blood` on your `PATH`. Start the editor in a project's dev shell to use the compiler that the project pins.
 
 Highlighting and the language server need Neovim 0.11 or later. To turn the language server off in Neovim, set `vim.g.blood_lsp = false` in `init.lua`.
 
 Without Home Manager, add `packages.<system>.blood-nvim` to your Neovim plugins, or `packages.<system>.blood-vscode` to your VS Code extensions.
 
-Set `programs.blood.editors.zed.enable = true` to link the compiled extension into Zed's data directory. To install it manually, link `packages.<system>.blood-zed` to `$XDG_DATA_HOME/zed/extensions/installed/blood` on Linux (`XDG_DATA_HOME` defaults to `~/.local/share`) or `~/Library/Application Support/Zed/extensions/installed/blood` on macOS. Restart Zed if it was running during installation.
+#### Zed
+
+Set `programs.blood.editors.zed.enable = true` to link the compiled extension into Zed's data directory. To keep the syntax features and turn off `blood lsp`, set `programs.zed-editor.userSettings.languages.Blood.language_servers = ["!blood" "..."];`.
+
+Without Home Manager, link `packages.<system>.blood-zed` to `$XDG_DATA_HOME/zed/extensions/installed/blood` on Linux (`XDG_DATA_HOME` defaults to `~/.local/share`) or `~/Library/Application Support/Zed/extensions/installed/blood` on macOS. Restart Zed if it was running during installation.
+
+Zed looks up `blood` on the project's `PATH`. To use a particular store and branch, set `lsp.blood` in the project's `.zed/settings.json` or configure it in Home Manager.
+
+```nix
+programs.zed-editor.userSettings.lsp.blood.binary.arguments = [
+  "--db" ".blood/store"
+  "--store-branch" "main"
+  "lsp"
+];
+```
+
+If you set `binary.path` or `binary.arguments`, supply the full argument list, including `"lsp"`. Set environment variables such as `BLOOD_DB` and `BLOOD_STD_STORE` in `binary.env`. Zed also sends `initialization_options` at startup and `settings` as workspace configuration. Blood 0.0.22 ignores both JSON values.
 
 ## How the wrapper behaves
 

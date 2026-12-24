@@ -5,8 +5,8 @@
   blood-zed,
   jq,
   neovim-unwrapped,
+  python3,
   runCommand,
-  toml2json,
   tree-sitter-blood,
   wasm-tools,
 }: let
@@ -16,7 +16,13 @@ in
   assert blood-vscode.vscodeExtPublisher == "anomalyco";
   assert blood-vscode.vscodeExtName == "blood";
     runCommand "blood-editors-check" {
-      nativeBuildInputs = [blood jq neovim-unwrapped toml2json wasm-tools];
+      nativeBuildInputs = [
+        blood
+        jq
+        neovim-unwrapped
+        (python3.withPackages (ps: [ps.wasmtime]))
+        wasm-tools
+      ];
     } ''
       export HOME="$TMPDIR/home"
       mkdir -p "$HOME"
@@ -42,12 +48,7 @@ in
       jq --exit-status '.scopeName == "source.blood" and (.patterns | length > 0)' blood.tmLanguage.json
 
       cd ${blood-zed}
-      toml2json <extension.toml | jq --exit-status --arg version ${blood.version} '
-        .id == "blood" and .version == $version and (.grammars | has("blood"))
-      '
-      toml2json <languages/blood/config.toml | jq --exit-status '
-        .name == "Blood" and .grammar == "blood" and (.path_suffixes | index("blood") != null)
-      '
+      python3 -IB ${./zed.py} ${blood.version}
       diff -r --exclude=config.toml ${tree-sitter-blood}/queries languages/blood
       wasm-tools validate grammars/blood.wasm
       wasm-tools print grammars/blood.wasm | grep -F '(export "tree_sitter_blood" (func'

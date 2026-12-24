@@ -15,7 +15,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `buildBloodPackage` gets external packages from `package.lock`, both Blood's own and public Git ones, so projects no longer need `depsHash`. A `depsHash` that is already set still works.
 - `packages.<system>.blood-nvim`, a Neovim plugin with filetype detection, Tree-sitter highlighting and `blood lsp`.
 - `packages.<system>.blood-vscode`, upstream's VS Code extension.
-- `packages.<system>.blood-zed`, upstream's Zed extension with a compiled WebAssembly Tree-sitter grammar.
+- `packages.<system>.blood-zed`, upstream's Zed extension with a compiled WebAssembly Tree-sitter grammar and an adapter for `blood lsp`.
 - `packages.<system>.blood-skill-nix`, the agent skill that the Home Manager module installs. `blood-skill` is still upstream's original.
 - `programs.blood.editors` in the Home Manager module, which adds Blood support to Neovim, VS Code, Zed and Helix. Each editor is off by default.
 - `programs.blood.extraPackages` in the Home Manager module. The NixOS and nix-darwin modules already had it.
