@@ -1,0 +1,10 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "a"
+      url: "file:///a.git"
+      commit: "37743b769c9addf5c6ed0357caede6d6e8979992"
+      hash: "blake3:7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069"
+    }
+  ]
+}

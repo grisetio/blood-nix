@@ -219,9 +219,7 @@
     testers.testBuildFailure
     (buildLocked "0.0.21" {
       pname = "tampered-hash";
-      lockFile = builtins.toFile "package.lock" (
-        builtins.replaceStrings ["blake3:8000551f"] ["blake3:8000551e"] (builtins.readFile (officialProject + "/package.lock"))
-      );
+      lockFile = ./fixtures/locks/tampered-hash.lock;
     }).bloodDeps;
 
   makeOfflineDeps = callPackage ../pkgs/build-blood-package/offline-deps.nix;

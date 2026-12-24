@@ -37,9 +37,6 @@
       text = "Lock { deps: [LockedDep { ${entry} }] }";
     };
   dependencies = args: (buildBloodPackage (app (projects + "/lock-pin") // {inherit allowOldToolchain;} // args)).bloodDeps;
-  dependenciesOf = entry: args:
-    dependencies ({lockFile = builtins.toFile "package.lock" ''Lock { deps: [LockedDep { name: "a", hash: "${treeHash}", ${entry} }] }'';} // args);
-  symbolicRev = ''url: "https://example.com/a.git", rev: "v1"'';
   toolchainIn = text:
     parseToolchain {
       file = "package.blood";
@@ -146,9 +143,13 @@
         };
       }).drvPath;
     testDepsSeePatchedSources = expect (toString (projects + "/lock-pin")) (toString (dependencies {postPatch = "true";}).src);
-    testDepsNeedCommit = expectRefusal (dependenciesOf symbolicRev {}).drvPath;
-    testDepsNeedHttps = expectRefusal (dependenciesOf ''url: "file:///a.git", commit: "${commitOfPinned}"'' {}).drvPath;
-    testDepsHashBeatsLock = expect true (lib.isString (dependenciesOf symbolicRev {depsHash = lib.fakeHash;}).drvPath);
+    testDepsNeedCommit = expectRefusal (dependencies {lockFile = locks + "/symbolic-rev.lock";}).drvPath;
+    testDepsNeedHttps = expectRefusal (dependencies {lockFile = locks + "/file-url.lock";}).drvPath;
+    testDepsHashBeatsLock = expect true (lib.isString
+      (dependencies {
+        lockFile = locks + "/symbolic-rev.lock";
+        depsHash = lib.fakeHash;
+      }).drvPath);
     testNoLockedDeps = expect null (buildBloodPackage (app ../templates/app)).bloodDeps;
 
     testShellSkill = expect "${bloodReleases.${pinned}.skill}" "${pinnedShell.BLOOD_NIX_SKILL}";
