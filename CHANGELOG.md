@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.4.1 - 2026-12-25
+
 ### Added
 
 - `blood-nvim` has all of upstream's Neovim files. It now indents Blood code, `gq` wraps `//` and `///` comments, and it has Tree-sitter queries for folds.
