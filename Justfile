@@ -68,27 +68,30 @@ check *args:
     nix build "${flags[@]}" "${targets[@]}"
     echo "built ${#targets[@]} checks and packages for $system"
 
-[doc("Build this system's packages and the checks that depend on it (--all-systems adds the checks CI runs once)")]
+[doc("Build this system's packages and the checks that depend on it (--all-systems adds the checks CI runs once, --print-targets only lists them)")]
 check-platform *args:
     #!/usr/bin/env bash
     set -euo pipefail
     linted=" actionlint deadnix fmt shellcheck "
-    portable=" bump-tests no-comments "
+    portable=" no-comments unit-tests "
     skipped="$linted$portable"
     flags=(--no-link)
+    print_targets=false
     for arg in "$@"; do
       case "$arg" in
         --all-systems) skipped="$linted" ;;
+        --print-targets) print_targets=true ;;
         --verbose) flags+=(--print-build-logs) ;;
         *) echo "just check-platform: unknown argument $arg" >&2; exit 2 ;;
       esac
     done
-    if [ "$skipped" = "$linted" ]; then
+    if [ "$skipped" = "$linted" ] && ! "$print_targets"; then
       nix flake check --no-build --all-systems --no-allow-import-from-derivation '{{ flake }}'
     fi
     system=$(nix config show system)
     targets=()
-    for package in blood blood-nvim blood-skill blood-skill-nix blood-ui blood-vscode blood-zed tree-sitter-blood update; do
+    packages=$(nix eval --raw "{{ flake }}#packages.$system" --apply 'set: toString (builtins.attrNames set)')
+    for package in $packages; do
       targets+=("{{ flake }}#packages.$system.$package")
     done
     checks=$(nix eval --raw "{{ flake }}#checks.$system" --apply 'set: toString (builtins.attrNames set)')
@@ -98,6 +101,10 @@ check-platform *args:
         *) targets+=("{{ flake }}#checks.$system.$check") ;;
       esac
     done
+    if "$print_targets"; then
+      printf '%s\n' "${targets[@]}"
+      exit
+    fi
     nix build "${flags[@]}" "${targets[@]}"
     printf 'built %s\n' "${targets[@]##*#}"
 

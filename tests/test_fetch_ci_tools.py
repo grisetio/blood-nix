@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import hashlib
+import http.client
 import io
 from pathlib import Path
 import subprocess
@@ -89,6 +90,17 @@ class FetchCiToolsTest(unittest.TestCase):
         ):
             fetch_ci_tools.download("https://example.invalid")
         self.assertEqual(urlopen.call_count, fetch_ci_tools.ATTEMPTS)
+
+    def test_retries_a_truncated_download(self) -> None:
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.side_effect = [http.client.IncompleteRead(BINARY[:4], len(BINARY) - 4), BINARY]
+        with (
+            mock.patch.object(fetch_ci_tools.time, "sleep") as sleep,
+            mock.patch.object(fetch_ci_tools.urllib.request, "urlopen", return_value=response) as urlopen,
+        ):
+            self.assertEqual(fetch_ci_tools.download("https://example.invalid"), BINARY)
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(1)
 
     def test_pins_match_the_tools_on_path(self) -> None:
         for tool in fetch_ci_tools.TOOLS:

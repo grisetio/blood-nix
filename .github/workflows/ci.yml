@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
       - name: Lint
         run: just lint
       - name: Run unit tests
-        run: python3 -E -s -B -m unittest tests/test_bump.py tests/test_compose_skill.py tests/test_fetch_ci_tools.py tests/test_release.py tests/test_source_check_plan.py tests/test_upstream_diff.py tests/test_verify_source.py
+        run: python3 -E -s -B -m unittest tests/test_bump.py tests/test_ci_cache.py tests/test_compose_skill.py tests/test_fetch_ci_tools.py tests/test_release.py tests/test_source_check_plan.py tests/test_upstream_diff.py tests/test_verify_source.py
 
   build:
     name: Build ${{ matrix.system }}
@@ -54,11 +54,48 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Restore the Nix output cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ${{ runner.temp }}/nix-outputs
+            ~/.cache/nix
+          key: nix-outputs-v1-${{ matrix.system }}-${{ github.sha }}
+          restore-keys: nix-outputs-v1-${{ matrix.system }}-
+      - name: Drop a partially restored Nix evaluation cache
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: rm -rf ~/.cache/nix
+      - name: Create or repair the Nix output cache before the root daemon can own it
+        run: python3 -E -s -B checks/ci_cache.py --init --cache-dir "$RUNNER_TEMP/nix-outputs"
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
-      - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7
-      - name: Confirm the runner's system
+        with:
+          extra-conf: |
+            extra-substituters = file://${{ runner.temp }}/nix-outputs?trusted=1&priority=10
+            fallback = true
+      - name: Confirm the runner's system and output cache
         env:
           EXPECTED: ${{ matrix.system }}
-        run: test "$(nix config show system)" = "$EXPECTED"
+        run: |
+          test "$(nix config show system)" = "$EXPECTED"
+          nix config show substituters | grep --fixed-strings "file://$RUNNER_TEMP/nix-outputs?"
+      - name: Test the Nix output cache against the installed Nix
+        run: python3 -E -s -B -m unittest --verbose tests/test_ci_cache.py
       - name: Build this system's packages and checks
         run: nix shell --inputs-from "git+file://$PWD?shallow=1" nixpkgs#just --command just check-platform --verbose ${{ matrix.flags }}
+      - name: List the targets to cache
+        run: nix shell --inputs-from "git+file://$PWD?shallow=1" nixpkgs#just --command just check-platform --print-targets ${{ matrix.flags }} >"$RUNNER_TEMP/targets"
+      - name: Check the Nix output cache update
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main' || steps.cache.outputs.cache-hit == 'true'
+        run: python3 -E -s -B checks/ci_cache.py --dry-run --cache-dir "$RUNNER_TEMP/nix-outputs" --targets-file "$RUNNER_TEMP/targets"
+      - name: Update the Nix output cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: python3 -E -s -B checks/ci_cache.py --cache-dir "$RUNNER_TEMP/nix-outputs" --targets-file "$RUNNER_TEMP/targets"
+      - name: Save the Nix output cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ${{ runner.temp }}/nix-outputs
+            ~/.cache/nix
+          key: nix-outputs-v1-${{ matrix.system }}-${{ github.sha }}
