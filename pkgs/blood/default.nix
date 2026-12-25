@@ -62,6 +62,7 @@ in
       inherit cc unwrapped;
       lld = linker;
       inherit (release) commit commitObject oldestPin seed source;
+      linuxArchive = release.archive "x86_64-linux";
       rawSkill = blood-skill;
       skill = callPackage ../blood-skill/nix-managed.nix {
         inherit blood-skill;

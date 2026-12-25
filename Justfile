@@ -113,5 +113,25 @@ verify-source version="":
     report=$(nix build --no-link --print-out-paths --print-build-logs "{{ flake }}#$blood.tests.source")
     cat "$report/summary.md"
 
+[doc("Report what a pinned release ships that an older one does not (default: the default release and the one pinned before it)")]
+upstream-diff version="" previous="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tools=(nix shell --inputs-from '{{ flake }}' nixpkgs#gh nixpkgs#python3 --command)
+    system=$(nix config show system)
+    releases=$("${tools[@]}" python3 -I -B checks/upstream_diff.py plan --version "$1" --previous "$2")
+    read -r previous version <<<"$releases"
+    metadata=$(mktemp -d)
+    trap 'rm -rf "$metadata"' EXIT
+    inputs=()
+    for release in "$previous" "$version"; do
+      blood="{{ flake }}#legacyPackages.$system.bloodReleases.\"$release\""
+      source=$(nix build --no-link --print-out-paths "$blood.source")
+      archive=$(nix build --no-link --print-out-paths "$blood.linuxArchive")
+      "${tools[@]}" gh api "repos/anomalyco/blood/releases/tags/v$release" >"$metadata/$release.json"
+      inputs+=("$release" "$source" "$archive" "$metadata/$release.json")
+    done
+    "${tools[@]}" python3 -I -B checks/upstream_diff.py report --previous "${inputs[@]:0:4}" --current "${inputs[@]:4}"
+
 [doc("Run everything CI runs on this system")]
 ci: fmt-check lint no-comments test check
