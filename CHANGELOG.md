@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- A workflow that opens an issue when a new default release changes its editor support, release assets, executables, native libraries or build targets. Run `just upstream-diff` for the same report.
+
 ## 0.4.0 - 2026-12-25
 
 ### Added
