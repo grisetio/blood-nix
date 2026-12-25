@@ -106,7 +106,7 @@
       sourceRoot = null;
     }
     args;
-  depsAttrs = {name = "${pname}-${version}-blood-deps";} // import ./deps-attrs.nix env // sourceAttrs;
+  depsAttrs = {name = "${pname}-${version}-blood-${compiler.version}-deps";} // import ./deps-attrs.nix env // sourceAttrs;
 
   fetchedDeps = stdenvNoCC.mkDerivation (depsAttrs
     // {

@@ -236,7 +236,7 @@ devShells.default = blood-nix.lib.${system}.mkDevShell {
 
 It takes the same `toolchain`, `lockFile`, `allowOldToolchain` and `blood` arguments as `buildBloodPackage`. Other attributes, such as `buildInputs` and `shellHook`, go to `mkShellNoCC`. In the shell, `BLOOD_NIX_SKILL` is the directory of the agent skill for that compiler.
 
-The packages in `package.lock` are ready when the shell opens, so `blood check`, `blood build`, and `blood test` work offline. Nix gets them [the same way as for a build](#external-dependencies). Before your `shellHook` runs, the shell copies any that are missing into Blood's package cache, which is `~/.cache/blood/pkgs` unless you set `BLOOD_PKG_CACHE` or `XDG_CACHE_HOME`. It never changes a package that is already there, so `blood pkg add` and `blood pkg update` work as usual.
+The packages in `package.lock` are ready when the shell opens, so `blood check`, `blood build`, and `blood test` work offline. Nix gets them [the same way as for a build](#external-dependencies). Before your `shellHook` runs, the shell copies any that are missing into Blood's package cache. On Linux and macOS, that is `~/.cache/blood/v1/pkgs` unless you set `BLOOD_PKG_CACHE`, `BLOOD_CACHE_DIR` or `XDG_CACHE_HOME`. Older releases read `~/.cache/blood/pkgs` and ignore `BLOOD_CACHE_DIR`, so shells with those releases do too. The shell never changes a package that is already there, so `blood pkg add` and `blood pkg update` work as usual.
 
 The shell leaves the packages to `blood pkg fetch` in these cases:
 
@@ -280,7 +280,7 @@ To set it:
 1. Set `depsHash = nixpkgs.lib.fakeHash;` and build.
 2. Copy the hash from the `got:` line into `depsHash`.
 
-Repeat this when `package.lock` changes.
+Repeat this when `package.lock` changes, or when Nix reports a hash mismatch after you move to another Blood release.
 
 ## Pin a specific Blood release
 

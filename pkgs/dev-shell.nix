@@ -7,6 +7,7 @@
   selectBlood,
   stdenvNoCC,
   writeText,
+  offlineDeps ? callPackage ./build-blood-package/offline-deps.nix {},
 }: {
   src ? null,
   blood ? null,
@@ -26,7 +27,7 @@
   lock = readLock {inherit lockFile src;};
   fromAnotherRelease = dep: dep.url == officialUrl && lib.hasPrefix "refs/tags/v" dep.ref && dep.ref != "refs/tags/v${compiler.version}";
   isSeedable = isLocal src && lock != null && lock.deps != [] && !lib.any fromAnotherRelease lock.deps;
-  lockedDeps = callPackage ./build-blood-package/offline-deps.nix {} (import ./build-blood-package/deps-attrs.nix (args // args.env or {})
+  lockedDeps = offlineDeps (import ./build-blood-package/deps-attrs.nix (args // args.env or {})
     // {
       inherit compiler lock;
       name = "blood-dev-shell-deps";
@@ -47,6 +48,10 @@
     if seedDeps && attempt.success
     then attempt.value
     else null;
+  cacheLayout =
+    if lib.versionAtLeast compiler.version "0.0.23"
+    then "v1"
+    else "flat";
 in
   mkShellNoCC (
     {BLOOD_NIX_SKILL = compiler.skill;}
@@ -58,7 +63,7 @@ in
         ++ packages;
       shellHook =
         lib.optionalString (bloodDeps != null) ''
-          bash ${./seed-package-cache.sh} ${bloodDeps} ${bloodDeps.refusal} || echo "mkDevShell: could not fill Blood's package cache. Run \`blood pkg fetch\`." >&2
+          bash ${./seed-package-cache.sh} ${bloodDeps} ${bloodDeps.refusal} ${cacheLayout} || echo "mkDevShell: could not fill Blood's package cache. Run \`blood pkg fetch\`." >&2
         ''
         + shellHook;
       passthru =
