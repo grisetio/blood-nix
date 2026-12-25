@@ -151,6 +151,13 @@
         depsHash = lib.fakeHash;
       }).drvPath);
     testNoLockedDeps = expect null (buildBloodPackage (app ../templates/app)).bloodDeps;
+    testCompilerWithoutLldEvaluates = let
+      customBlood = removeAttrs blood ["lld"];
+    in
+      expect [true true] [
+        (lib.isString (buildBloodPackage (app ../templates/app // {blood = customBlood;})).drvPath)
+        (lib.isString (mkDevShell {blood = customBlood;}).drvPath)
+      ];
 
     testShellSkill = expect "${bloodReleases.${pinned}.skill}" "${pinnedShell.BLOOD_NIX_SKILL}";
     testShellDefaultSkill = expect "${blood.skill}" "${(mkDevShell {}).BLOOD_NIX_SKILL}";
@@ -158,6 +165,29 @@
       (lib.elem pkgs.hello pinnedShell.nativeBuildInputs)
       (lib.elem (lib.getDev pkgs.zlib) pinnedShell.buildInputs)
     ];
+    testShellSeedsOnlyFetchableLocks = expect [null null null null null null null] (map (args: (shellFor args).bloodDeps) [
+      {seedDeps = false;}
+      {src = ../templates/app;}
+      {
+        src = null;
+        lockFile = projects + "/lock-pin/package.lock";
+      }
+      {
+        src = unbuildable;
+        lockFile = projects + "/lock-pin/package.lock";
+      }
+      {toolchain = blood.version;}
+      {lockFile = locks + "/symbolic-rev.lock";}
+      {lockFile = locks + "/file-url.lock";}
+    ]);
+    testShellOpensWithUnreadableLock = expect [null null] (map (lockFile:
+      (shellFor {
+        inherit lockFile;
+        toolchain = pinned;
+      }).bloodDeps) [
+      (locks + "/conflicted.lock")
+      (unbuildable + "/package.lock")
+    ]);
     testShellArgument = expect belowFloor (mkDevShell {blood = bloodReleases.${belowFloor};}).blood.version;
 
     testLockedDeps =
@@ -208,6 +238,62 @@
         }
       ]
       (readLock {lockFile = locks + "/hand-edited.lock";}).deps;
+    testMixedSourcesLock = let
+      thirdPartyCommit = "0123456789abcdef0123456789abcdef01234567";
+      fromBlood = {
+        url = officialUrl;
+        ref = "refs/tags/v0.0.22";
+        rev = "0d07ddcf89721ce27cff19f8a346029fc0f28937";
+        commit = "0d07ddcf89721ce27cff19f8a346029fc0f28937";
+        deps = [];
+      };
+      fromBranch = {
+        url = "https://github.com/example/feed.git";
+        ref = "refs/heads/main";
+        rev = thirdPartyCommit;
+        commit = thirdPartyCommit;
+        hash = treeHash;
+        deps = [];
+      };
+    in
+      expect [
+        (fromBlood
+          // {
+            name = "ansi";
+            ref = "";
+            path = "pkg/ansi";
+            hash = "blake3:ca8979b581d13d5e4d6900207460d408e7194457461a60f725422cf2900d4e9d";
+          })
+        (fromBranch
+          // {
+            name = "feed";
+            path = "";
+            deps = ["feed.clock"];
+          })
+        (fromBranch
+          // {
+            name = "feed.clock";
+            path = "pkg/clock";
+          })
+        (fromBlood
+          // {
+            name = "md";
+            path = "pkg/md";
+            hash = "blake3:6ef07239abec8ef0f61b3758f3237dd961d7af187ddbb21c6513c8d036ef195d";
+            deps = ["ansi"];
+          })
+        (fromBlood
+          // {
+            name = "verify";
+            path = "pkg/verify";
+            hash = "blake3:dc40d281d9ab28f910596b38fd177a0c8042bfa2a74fbcf88ef51d1455dc1e67";
+          })
+      ]
+      (readLock {lockFile = locks + "/mixed-sources.lock";}).deps;
+    testMixedSourcesPin = expect "0.0.22" (versionFor {
+      lockFile = locks + "/mixed-sources.lock";
+      allowOldToolchain = true;
+    });
     testNoLock = expect null (readLock {src = projects + "/package-pin";});
     testLockAccepted = expect ["v1"] (map (dep: dep.rev) (lockWith ''name: "a", rev: "v1", hash: "${treeHash}"''));
     testLockNeedsHash = expectRefusal (lockWith ''name: "a", rev: "v1"'');
@@ -231,6 +317,12 @@
     testEscapedDuplicateField = expectRefusal (toolchainIn ''Package { toolchain: "${pinned}", r#toolchain: "${blood.version}" }'');
   };
 
+  shellFor = args:
+    mkDevShell ({
+        inherit allowOldToolchain;
+        src = projects + "/lock-pin";
+      }
+      // args);
   pinnedShell = mkDevShell {
     inherit allowOldToolchain;
     src = projects + "/package-pin";
@@ -252,6 +344,70 @@
       touch "$out"
     '';
 
+  enterShell = name: args: script:
+    (shellFor args).overrideAttrs {
+      name = "blood-dev-shell-${name}";
+      buildPhase = ''
+        export HOME="$TMPDIR/home" BLOOD_OFFLINE=1
+        mkdir "$HOME"
+        cp -r --no-preserve=mode ${projects + "/lock-pin"} project
+        cd project
+        enter() {
+          eval "$shellHook"
+        }
+        ${script}
+        touch "$out"
+      '';
+    };
+  seededShell =
+    enterShell "seeded" {
+      shellHook = ''
+        blood check >"$TMPDIR/checked-by-user-hook"
+      '';
+    } ''
+      enter
+      grep -Fx 'ok: check' "$TMPDIR/checked-by-user-hook"
+      blood test
+
+      cache="$HOME/.cache/blood/pkgs"
+      test -z "$(find "$HOME/.cache" -type l)"
+      test -z "$(find "$cache" -mindepth 1 -type d ! -perm 755)"
+      test -z "$(find "$cache" -mindepth 2 -type f -perm /222)"
+      touch "$cache/probe"
+      rm "$cache/probe"
+
+      mkdir "$cache/added-by-user"
+      tree="$(find "$cache" -name package.blood -printf '%h\n' | head -n 1)"
+      rm -rf "$tree"
+      enter
+      test -d "$tree"
+      test -d "$cache/added-by-user"
+      rmdir "$cache/added-by-user"
+      diff -r ${(shellFor {}).bloodDeps} "$cache"
+
+      for location in "HOME=$TMPDIR/another-home" "XDG_CACHE_HOME=$TMPDIR/xdg" "XDG_CACHE_HOME=relative" "BLOOD_PKG_CACHE=$TMPDIR/own-cache"; do
+        rm -rf .blood "$HOME/.cache"
+        (
+          export "$location"
+          enter
+          blood check
+        )
+      done
+      test ! -e relative/blood/pkgs
+    '';
+  refusedShell = enterShell "refused" {lockFile = locks + "/tampered-hash.lock";} ''
+    enter 2>log
+    grep -F 'package hash mismatch before parse: md' log
+    grep -F 'seedDeps = false' log
+    blood --version
+  '';
+  homelessShell = enterShell "homeless" {} ''
+    HOME=/dev/null
+    enter 2>log
+    grep -F 'Run `blood pkg fetch`' log
+    blood --version
+  '';
+
   manifestProjects = ["old-pin" "package-pin" "unpinned-workspace" "workspace-pin"];
   selectedFor = name:
     versionFor {
@@ -260,7 +416,7 @@
     };
 in
   assert lib.assertMsg (failures == []) "project selector: ${lib.generators.toPretty {} failures}";
-    runCommand "blood-project-selector-check" {inherit shellCompiler;} ''
+    runCommand "blood-project-selector-check" {inherit homelessShell refusedShell seededShell shellCompiler;} ''
       export HOME="$TMPDIR/home" BLOOD_OFFLINE=1
       mkdir "$HOME"
       test "$(${lib.getExe pinnedProgram})" = "hello, app"

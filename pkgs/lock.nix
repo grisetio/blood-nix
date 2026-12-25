@@ -11,26 +11,28 @@
     then src.origSrc
     else src;
 
+  isLocal = src: src != null && !isBuilt (rootOf src);
+
   projectFile = src: name: let
     root = rootOf src;
     path = root + "/${name}";
     isIncluded = !isFiltered src || src.filter (toString path) "regular";
   in
-    if src != null && !isBuilt root && pathExists path && readFileType path != "directory" && isIncluded
+    if isLocal src && pathExists path && readFileType path != "directory" && isIncluded
     then path
     else null;
 
   projectManifests = src:
-    if isBuilt (rootOf src)
-    then src
-    else
+    if isLocal src
+    then
       lib.cleanSourceWith {
         inherit src;
         filter = path: type:
           if type == "regular"
           then lib.elem (baseNameOf path) ["package.blood" "package.lock" "workspace.blood"]
           else baseNameOf path != ".git";
-      };
+      }
+    else src;
 
   isCommit = text: match "[0-9a-f]{40}" text != null;
   isTreeHash = text: match "blake3:[0-9a-f]{64}" text != null;
@@ -117,7 +119,7 @@
     then refuse "more than one LockedDep is named ${lib.concatStringsSep ", " repeated}"
     else deps;
 in {
-  inherit parseLock parseToolchain projectManifests;
+  inherit isLocal parseLock parseToolchain projectManifests;
 
   officialUrl = "https://github.com/anomalyco/blood.git";
 

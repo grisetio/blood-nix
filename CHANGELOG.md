@@ -6,10 +6,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Every attested Blood release since `v0.0.19`, as `legacyPackages.<system>.blood_0_0_19` and so on, and by version in `legacyPackages.<system>.bloodReleases`. The overlay has both.
-- `blood-nix-update --no-default`, which pins a release without making it the default.
-- `commit`, `commitObject`, `oldestPin` and `seed` on the `blood` package.
 - `lib.<system>.mkDevShell`, a dev shell with the compiler a project pins and the matching agent skill in `BLOOD_NIX_SKILL`.
+- `mkDevShell` puts the packages in `package.lock` into Blood's package cache before the shell opens, so `blood check`, `blood build` and `blood test` work offline. Set `seedDeps = false` to turn this off, for example for a private repository.
 - `lib.<system>.selectBlood`, which returns the Blood package a project pins.
 - `toolchain`, `lockFile`, `allowOldToolchain` and `blood` arguments for `buildBloodPackage`.
 - `buildBloodPackage` gets external packages from `package.lock`, both Blood's own and public Git ones, so projects no longer need `depsHash`. A `depsHash` that is already set still works.
@@ -23,16 +21,37 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `AGENTS.md` in every template.
 - `default.nix`, which gives the same packages and builders without flakes.
 - `just verify-source`, which rebuilds a release from its attested source and pinned seed. It checks that the compiler built from source reproduces itself byte for byte, and that the official compiler gives the same output for that source. The derivation is `tests.source` on every `blood` package.
-- A workflow that runs `just verify-source` after `pkgs/releases.json` changes on `main`. It never blocks an update.
+- A workflow that runs `just verify-source` on `x86_64-linux` and `aarch64-linux` after `pkgs/releases.json` changes on `main`. It opens an issue if either system fails, and it never blocks an update.
+- `lld` on the `blood` package, the LLD that `blood` uses.
 
 ### Changed
 
 - `lib.<system>.buildBloodPackage` and the overlay's `buildBloodPackage` use the release that `workspace.blood`, `package.blood` or `package.lock` pins. They used to build every project with the default release. A pin that blood-nix does not have, or one below Blood's security floor, is now an error.
 - The templates' dev shells use the compiler the project pins.
+- The NixOS, nix-darwin and Home Manager modules install `blood.lld` on Linux instead of `pkgs.lld`. If you install `pkgs.lld` yourself, yours is used instead.
+
+### Fixed
+
+- On Linux, C sources built with `-Werror` compile in `blood test` and `blood build --dev`. They failed because Nix's `_FORTIFY_SOURCE` hardening needs an optimized build. Optimized builds keep it.
+- On Linux, programs built in a plain `pkgs.mkShell` find the C libraries from `buildInputs` when they run. They used to stop with `cannot open shared object file`.
+
+## 0.2.0 - 2026-12-24
+
+### Added
+
+- Every attested Blood release since `v0.0.19`, as `legacyPackages.<system>.blood_0_0_19` and so on, and by version in `legacyPackages.<system>.bloodReleases`. The overlay has both.
+- `blood-nix-update --no-default`, which pins a release without making it the default.
+- `commit`, `commitObject`, `oldestPin` and `seed` on the `blood` package.
+- `.envrc` in every template.
+
+### Changed
+
+- The default release is Blood `v0.0.22`.
+- `blood.skill` covers templates, builds and dev shells with Nix, and has this repository's README in `references/nix.md`.
 - `blood-nix-update` pins only releases that pass `gh release verify`, and refuses to change a release that is already pinned. It now needs a signed-in GitHub CLI or `GH_TOKEN`.
 - Sources come from the attested commit instead of the tag.
 - `pkgs/releases.json` replaces `pkgs/pin.json` and keeps earlier releases.
-- The update workflow runs every six hours instead of every hour.
+- The update workflow runs every six hours instead of daily, and merges its pull request once CI passes.
 - Native builds on macOS use Nix's Clang and Apple SDK by default, so programs link without Xcode. `BLOOD_CC`, `SDKROOT` and `DEVELOPER_DIR` still win.
 - Native builds on Linux no longer use a `clang` from `PATH`. Set `BLOOD_CC` to choose another compiler.
 

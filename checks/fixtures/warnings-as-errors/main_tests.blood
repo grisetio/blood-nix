@@ -1,0 +1,5 @@
+namespace strict_c
+
+test "links the C source" {
+    assert provide { Answer } { answer() } == 42
+}

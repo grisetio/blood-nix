@@ -16,18 +16,77 @@ permissions:
   contents: read
 
 jobs:
-  verify-source:
-    name: Rebuild Blood from source
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+  verify:
+    name: Rebuild Blood on ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 130
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    env:
+      SYSTEM: ${{ matrix.system }}
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+      - name: Check that the release pins a seed for this system
+        id: plan
+        run: |
+          set -euo pipefail
+          notice=$(python3 -I -B checks/source_check_plan.py --system "$SYSTEM" --version "$VERSION")
+          if [ -n "$notice" ]; then
+            echo "::notice title=Source not verified::$notice"
+            echo "$notice" >>"$GITHUB_STEP_SUMMARY"
+            echo run=false >>"$GITHUB_OUTPUT"
+          else
+            echo run=true >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.plan.outputs.run == 'true'
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+      - name: Confirm the runner's system
+        if: steps.plan.outputs.run == 'true'
+        run: test "$(nix config show system)" = "$SYSTEM"
       - name: Rebuild the release and compare the compilers
-        env:
-          VERSION: ${{ inputs.version }}
+        if: steps.plan.outputs.run == 'true'
+        timeout-minutes: 120
         run: |
           set -euo pipefail
           nix shell --inputs-from "git+file://$PWD?shallow=1" nixpkgs#just --command just verify-source "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  notify:
+    name: Report the failure
+    needs: verify
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: ${{ github.workflow }}-notify
+      cancel-in-progress: false
+    steps:
+      - name: Open an issue or comment on the open one
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Blood could not be verified against its source
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          report="Rebuilding ${VERSION:-the default release} at $GITHUB_SHA failed on at least one system: $RUN_URL"
+          issue=$(gh api --method GET --paginate "repos/$GH_REPO/issues" -f state=open -f creator='github-actions[bot]' -F per_page=100 |
+            jq --raw-output --slurp --arg title "$TITLE" 'add | map(select(.title == $title and .pull_request == null)) | .[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$report"
+          else
+            gh issue create --title "$TITLE" --body "$report"
+          fi

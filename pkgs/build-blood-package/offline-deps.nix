@@ -10,6 +10,7 @@
   compiler,
   lock,
   installLock ? "",
+  allowRefusal ? false,
   ...
 } @ args: let
   inherit (import ../lock.nix {inherit lib;}) officialUrl;
@@ -77,8 +78,24 @@
     );
 
   sources = map sourceOf (lib.attrValues (lib.groupBy (dep: "${dep.url} ${dep.commit}") (map pinned lock.deps)));
+
+  fetchPackages = ''
+    ${lib.concatMapStringsSep "\n" (source: "bash ${./git-mirror.sh} ${lib.escapeShellArgs ([source.url source.commit source.tree source.commitObject] ++ source.tags)}") sources}
+    blood pkg fetch --offline
+  '';
+  recordRefusal = ''
+    status=0
+    bash -euc ${lib.escapeShellArg fetchPackages} >"$refusal" 2>&1 || status=$?
+    cat "$refusal"
+    case "$status" in
+      0) : >"$refusal" ;;
+      1) ;;
+      *) exit "$status" ;;
+    esac
+  '';
 in
-  stdenvNoCC.mkDerivation (removeAttrs args ["compiler" "lock" "installLock"]
+  stdenvNoCC.mkDerivation (removeAttrs args ["allowRefusal" "compiler" "lock" "installLock"]
+    // lib.optionalAttrs allowRefusal {outputs = ["out" "refusal"];}
     // {
       nativeBuildInputs = [compiler b3sum git];
       installPhase = ''
@@ -87,8 +104,11 @@ in
         mkdir -p "$HOME"
         rm -rf .blood
         ${installLock}
-        ${lib.concatMapStringsSep "\n" (source: "bash ${./git-mirror.sh} ${lib.escapeShellArgs ([source.url source.commit source.tree source.commitObject] ++ source.tags)}") sources}
-        blood pkg fetch --offline
+        ${
+          if allowRefusal
+          then recordRefusal
+          else fetchPackages
+        }
         rm -rf "$out/git"
         runHook postInstall
       '';
