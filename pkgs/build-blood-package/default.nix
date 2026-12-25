@@ -74,6 +74,7 @@
     artifacts.${emit}
     or (throw "buildBloodPackage: ${pname} sets emit = \"${emit}\"; use one of ${lib.concatStringsSep ", " (builtins.attrNames artifacts)}");
   isProgram = emit == "exe" && !isWasm;
+  isRuntimeHost = isProgram && lib.elem "--export-rt" extraBuildFlags;
 
   buildFlags =
     lib.optional (entry != null) entry
@@ -83,9 +84,8 @@
         then "--release"
         else "--dev"
       )
-      "--emit"
-      emit
     ]
+    ++ lib.optionals (!isRuntimeHost) ["--emit" emit]
     ++ lib.optionals (target != null) ["--target" target]
     ++ extraBuildFlags;
 
