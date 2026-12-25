@@ -34,6 +34,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - On Linux, C sources built with `-Werror` compile in `blood test` and `blood build --dev`. They failed because Nix's `_FORTIFY_SOURCE` hardening needs an optimized build. Optimized builds keep it.
 - On Linux, programs built in a plain `pkgs.mkShell` find the C libraries from `buildInputs` when they run. They used to stop with `cannot open shared object file`.
+- `buildBloodPackage` builds native programs with `extraBuildFlags = ["--export-rt"]`. They failed with `--emit cannot combine with --export-rt`.
 
 ## 0.2.0 - 2026-12-24
 

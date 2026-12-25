@@ -37,7 +37,24 @@
       release = false;
       doCheck = false;
     });
+  runtimeHost = buildBloodPackage (app
+    // {
+      binName = "app-host";
+      doCheck = false;
+      extraBuildFlags = ["--export-rt"];
+    });
+  libraryAsProgram = testers.testBuildFailure (buildBloodPackage (app
+    // {
+      pname = "library-as-program";
+      extraBuildFlags = ["--cdylib"];
+    }));
   wasm = buildBloodPackage (app // {target = "wasm32";});
+  wasmRuntimeHost = testers.testBuildFailure (buildBloodPackage (app
+    // {
+      pname = "wasm-runtime-host";
+      target = "wasm32";
+      extraBuildFlags = ["--export-rt"];
+    }));
   cdylib = buildBloodPackage (exports // {emit = "cdylib";});
   staticlib = buildBloodPackage (exports // {emit = "staticlib";});
   wasmLibrary = buildBloodPackage (exports
@@ -357,11 +374,13 @@ in
     export HOME="$TMPDIR"
     test "$(${lib.getExe native})" = "hello, app"
     test "$(${development}/bin/app-dev)" = "hello, app"
+    test "$(${lib.getExe runtimeHost})" = "hello, app"
     test "$(${lib.getExe dependent})" = "hello, workspace"
     test "$(${lib.getExe officialDependent})" = "hello, workspace"
     test "$(${lib.getExe externalCSource})" = "$(python3 -I -c 'import resource; print(resource.getpagesize())')"
     test "$(${lib.getExe linked})" = "$((0xcbf43926))"
     ${lib.optionalString isLinux ''
+      grep -Fq __blood_rt_tls ${lib.getExe runtimeHost}
       for program in ${linkedInDevShell}/bin/dev ${linkedInDevShell}/bin/release ${linkedInPlainShell}/bin/dev ${linkedInPlainShell}/bin/release; do
         test "$("$program")" = "$((0xcbf43926))"
       done
@@ -376,6 +395,8 @@ in
     test "$(wasmtime run --invoke exports_add ${wasmLibrary}/lib/exports.wasm 2 40 2>/dev/null)" = 42
     python3 -I -c 'import ctypes, sys; sys.exit(ctypes.CDLL(sys.argv[1]).exports_add(2, 40) != 42)' \
       ${cdylib}/lib/libexports${sharedExtension}
+    grep -Fq 'cannot combine with --cdylib' ${libraryAsProgram}/testBuildFailure.log
+    grep -Fq 'cannot combine with --export-rt' ${wasmRuntimeHost}/testBuildFailure.log
     grep -Fq 'passed=0 failed=1' ${failingTest}/testBuildFailure.log
     grep -Fq 'lint[unused_local]' ${failingLint}/testBuildFailure.log
     grep -Fq 'Set lockFile = ./package.lock' ${unreadableLock}/testBuildFailure.log
