@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-25
+
 ### Added
 
 - `lib.<system>.mkDevShell`, a dev shell with the compiler a project pins and the matching agent skill in `BLOOD_NIX_SKILL`.

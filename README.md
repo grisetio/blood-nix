@@ -16,6 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/grisetio/blood-nix/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/grisetio/blood-nix/ci.yml?branch=main&style=flat-square&label=CI&labelColor=090909&color=238636" alt="CI status"></a>
+  <a href="https://github.com/grisetio/blood-nix/actions/workflows/verify-source.yml"><img src="https://img.shields.io/github/actions/workflow/status/grisetio/blood-nix/verify-source.yml?branch=main&style=flat-square&label=verify%20source&labelColor=090909&color=238636" alt="Verify source status"></a>
   <a href="pkgs/releases.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgrisetio%2Fblood-nix%2Fmain%2Fpkgs%2Freleases.json&query=%24.default&prefix=v&label=blood&style=flat-square&labelColor=090909&color=dc1f3a" alt="Pinned Blood release"></a>
   <a href="#platforms"><img src="https://img.shields.io/badge/systems-linux%20%C2%B7%20darwin-30363d?style=flat-square&labelColor=090909" alt="Supported systems: Linux and macOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=090909" alt="MIT license"></a>
