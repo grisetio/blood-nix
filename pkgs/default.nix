@@ -34,6 +34,7 @@ in {
   blood-nvim = callPackage ./blood-nvim {inherit tree-sitter-blood;};
   blood-skill = blood.rawSkill;
   blood-skill-nix = blood.skill;
+  blood-ui = callPackage ./blood-ui {};
   blood-vscode = callPackage ./blood-vscode {};
   blood-zed = callPackage ./blood-zed {};
   bloodByAttribute = lib.mapAttrs' (version: lib.nameValuePair (attributeName version)) bloodReleases;
