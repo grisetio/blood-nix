@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-25
+
 ### Added
 
 - Tagged releases on [FlakeHub](https://flakehub.com/flake/grisetio/blood-nix). A flake input can follow them with `https://flakehub.com/f/grisetio/blood-nix/0.*`.
