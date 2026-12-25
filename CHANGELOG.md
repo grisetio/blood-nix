@@ -6,6 +6,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Automatic releases of blood-nix. When the default Blood release changes and passes its rebuild from source, a new minor version is tagged and published to GitHub and FlakeHub.
 - A workflow that opens an issue when a new default release changes its editor support, release assets, executables, native libraries or build targets. Run `just upstream-diff` for the same report.
 
 ## 0.4.0 - 2026-12-25

@@ -49,6 +49,8 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/blood-vscode/client/` | Its language client, bundled into one file. After you change `package.json`, run `npm install --package-lock-only` there. |
 | `pkgs/lld.nix` | `blood.lld`, the LLD for the compiler, builds, dev shells and modules. Its `ld.lld` records where each C library is, which plain LLD does not. |
 | `modules/` | `system.nix` for NixOS and nix-darwin, and `home-manager.nix` |
+| `pkgs/update/bump.py` | `blood-nix-update`, which `just bump` and the update workflow run |
+| `pkgs/update/release.py` | Dates `CHANGELOG.md` and plans the tag for the [Release workflow](#release-blood-nix) |
 | `checks/source.nix`, `checks/verify_source.py` | `tests.source`, which `just verify-source` builds |
 | `checks/source_check_plan.py` | Decides whether the Verify source workflow can rebuild a release on a system |
 | `checks/upstream_diff.py` | Chooses the releases that `just upstream-diff` compares and writes its report |
@@ -90,6 +92,21 @@ When a new default release reaches `main`, the Upstream changes workflow compare
 
 The comparison fails if it can't read one of them, and the workflow then opens the issue with a link to the failed run.
 
+## Release blood-nix
+
+The [Release](.github/workflows/release.yml) workflow makes every release from `CHANGELOG.md`:
+
+| Version | How it starts |
+|---|---|
+| Minor, such as `0.5.0` | The default Blood release on `main` is newer than the one in the latest tag, and Verify source passed for it. The workflow opens a pull request that moves the `Unreleased` changes under a dated heading, and it merges once CI passes. |
+| Patch, such as `0.5.1` | You open a pull request that adds a heading like `## 0.5.1 - 2027-01-31` below `## Unreleased`. |
+
+When a new dated heading reaches `main`, the workflow tags that commit and creates the GitHub Release with its notes. The tag starts the FlakeHub workflow. A tag never moves, and a version older than the latest tag is refused.
+
+If `Unreleased` doesn't name the new default Blood release, the pull request adds that entry. To change the notes, push a commit to the pull request, and the workflow leaves it alone from then on.
+
+To retry after a failure, run the workflow by hand on `main`. It does only what is missing. A run by hand also skips the wait for Verify source.
+
 ## Compiler and standard library
 
 Blood records a hash of its own executable in `std-store/sysroot.k2` and rejects a store that another binary sealed. Linux builds patch the executable, so `unwrapped.nix` patches it first and then seals a new store. macOS builds keep the signed release as it is. Nothing may change `blood` or `std-store/` after that.
@@ -98,4 +115,4 @@ When Blood adds a global flag, add it to `seek_word` in `wrapper.sh`. Otherwise 
 
 ## Repository settings
 
-The update workflow authenticates with a repository-scoped GitHub App stored in `BUMP_APP_ID` and `BUMP_APP_PRIVATE_KEY` (`contents: write`, `pull_requests: write`) so pull requests trigger `ci.yml` natively and enable auto-merge once all four required checks pass on `main`.
+The update and release workflows authenticate with a repository-scoped GitHub App stored in `BUMP_APP_ID` and `BUMP_APP_PRIVATE_KEY` (`contents: write`, `pull_requests: write`). Pull requests from the App trigger `ci.yml` and merge automatically once all four required checks pass on `main`. Tags from the App trigger `flakehub.yml`, which tags pushed with `GITHUB_TOKEN` would not.

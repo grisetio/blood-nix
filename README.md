@@ -430,7 +430,7 @@ blood-nix.packages.${system}.blood.override {
 
 ## Update Blood
 
-An automated workflow checks for new releases every six hours, opens a pull request, and merges once CI passes on all three platforms. To pin a release by hand, run this in a checkout:
+An automated workflow checks for new releases every six hours, opens a pull request, and merges once CI passes on all three platforms. It fails if `main` is still missing a Blood release 24 hours after upstream published it. To pin a release by hand, run this in a checkout:
 
 ```sh
 just bump
@@ -468,6 +468,6 @@ The official file itself is different from `stage2`, because upstream builds it 
 
 The report has the SHA-256, build time, and peak memory of each compiler. To check another pinned release, add its version to the command. This works only on systems that have a pinned seed, and only while upstream still publishes that seed. The seed of `v0.0.19` is gone, so that release can't be checked.
 
-`just ci` doesn't run this check. The [Verify source](.github/workflows/verify-source.yml) workflow runs it for the default release on `x86_64-linux` and `aarch64-linux` after a change to `pkgs/releases.json` reaches `main`, so it never holds up an update. If either system fails, the workflow opens an issue, or comments on the one that is already open. You can also start it by hand with a version.
+`just ci` doesn't run this check. The [Verify source](.github/workflows/verify-source.yml) workflow runs it for the default release on `x86_64-linux` and `aarch64-linux` after a change to `pkgs/releases.json` reaches `main`, so it never holds up an update. A new minor version of blood-nix waits for it to pass. If either system fails, the workflow opens an issue, or comments on the one that is already open. You can also start it by hand with a version.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development, [CHANGELOG.md](CHANGELOG.md) for changes, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. This repository is under the [MIT license](LICENSE).
