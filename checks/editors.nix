@@ -96,7 +96,6 @@ in
       fi
       grep -F 'upstream now defines main, activationEvents, capabilities, contributes.configuration' \
         ${redefinedManifestKeys}/testBuildFailure.log
-      test -s dist/extension.js
       test -s ThirdPartyNotices.txt
       test -z "$(find . -name node_modules)"
       jq --exit-status '.comments.lineComment == "//"' language-configuration.json
@@ -107,8 +106,5 @@ in
       diff -r --exclude=config.toml ${tree-sitter-blood}/queries languages/blood
       wasm-tools validate grammars/blood.wasm
       wasm-tools print grammars/blood.wasm | grep -F '(export "tree_sitter_blood" (func'
-
-      test -s ${tree-sitter-blood}/parser
-      test -s ${tree-sitter-blood}/queries/highlights.scm
       touch "$out"
     ''

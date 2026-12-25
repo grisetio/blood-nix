@@ -24,8 +24,21 @@
   };
   evaluated = lib.mapAttrs (_: evaluate) bloodReleases;
 
+  sameDerivations = expected: actual:
+    lib.mapAttrs (_: drvPath) (builtins.intersectAttrs expected actual) == lib.mapAttrs (_: drvPath) expected;
+
+  releaseAliases = removeAttrs legacyPackages ["bloodReleases"];
   flakePackages = self.packages.${system};
   nonFlakePackages = nonFlake // {default = nonFlake.blood;};
+  overlayPackages = removeAttrs flakePackages ["default" "update"];
+  pkgsWithUnrelatedNames = lib.fix (scope:
+    pkgs
+    // {
+      callPackage = lib.callPackageWith scope;
+      pins = {};
+      release = {version = "9.9.9";};
+      version = "9.9.9";
+    });
   project = {src = ../templates/app;};
   projectDerivations = {
     buildBloodPackage,
@@ -70,7 +83,12 @@ in
   assert lib.assertMsg (lib.mapAttrs (_: evaluate) overlay.bloodReleases == evaluated) "the overlay's bloodReleases differs from legacyPackages";
   assert lib.assertMsg (evaluate overlay.blood_0_0_19 == evaluated."0.0.19") "the overlay's blood_0_0_19 differs from legacyPackages";
   assert lib.assertMsg (lib.mapAttrs (_: evaluate) nonFlake.bloodReleases == evaluated) "default.nix's bloodReleases differs from legacyPackages";
-  assert lib.assertMsg (lib.mapAttrs (name: _: drvPath nonFlakePackages.${name}) flakePackages == lib.mapAttrs (_: drvPath) flakePackages) "default.nix's packages differ from the flake's";
+  assert lib.assertMsg (sameDerivations flakePackages nonFlakePackages) "default.nix's packages differ from the flake's";
+  assert lib.assertMsg (lib.all (sameDerivations releaseAliases) [nonFlake nonFlake.bloodByAttribute]) "default.nix's blood_<version> attributes differ from legacyPackages";
+  assert lib.assertMsg (lib.all (sameDerivations overlayPackages) [
+    (import ../default.nix {pkgs = pkgsWithUnrelatedNames;})
+    (self.overlays.default pkgsWithUnrelatedNames pkgs)
+  ]) "an unrelated pkgs.pins, pkgs.release or pkgs.version changes the packages";
   assert lib.assertMsg (projectDerivations nonFlake == projectDerivations self.lib.${system}) "default.nix's builders differ from the flake's";
   assert lib.assertMsg (lib.all (release: hasSeed release || refuses release.tests.source) (builtins.attrValues bloodReleases)) "tests.source evaluates for a release that pins no seed for ${system}";
   assert lib.assertMsg (lib.all seedArchiveMatchesPin (builtins.attrNames bloodReleases)) "a seed's archive differs from the release that the seed names";

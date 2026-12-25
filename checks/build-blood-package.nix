@@ -54,6 +54,7 @@
       target = "wasm32";
       extraBuildFlags = ["--export-rt"];
     }));
+  windows = buildBloodPackage (app // {target = "windows-x86_64";});
   cdylib = buildBloodPackage (exports // {emit = "cdylib";});
   staticlib = buildBloodPackage (exports // {emit = "staticlib";});
   wasmLibrary = buildBloodPackage (exports
@@ -118,6 +119,9 @@
     GIT_AUTHOR_DATE = "2000-01-01T00:00:00Z";
     GIT_COMMITTER_DATE = "2000-01-01T00:00:00Z";
   };
+  normalizeBareRepository = ''
+    rm -rf "$out/hooks" "$out/info" "$out/description" "$out/branches"
+    printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n' >"$out/config"'';
   gitFixture =
     runCommand "blood-git-fixture" {
       nativeBuildInputs = [git];
@@ -134,8 +138,7 @@
       git -c user.name=fixture -c user.email=fixture@invalid commit --quiet --message=fixture
       git tag v0.1.0
       git clone --quiet --bare "$TMPDIR/work" "$out"
-      rm -rf "$out/hooks" "$out/info" "$out/description" "$out/branches"
-      printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n' >"$out/config"
+      ${normalizeBareRepository}
     '';
   lockedGitApp = compiler:
     runCommand "blood-locked-git-app" {
@@ -195,8 +198,7 @@
       git -c user.name=fixture -c user.email=fixture@invalid commit --quiet --message=fixture
       git tag v${blood.version}
       git clone --quiet --bare "$TMPDIR/work" "$out"
-      rm -rf "$out/hooks" "$out/info" "$out/description" "$out/branches"
-      printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n' >"$out/config"
+      ${normalizeBareRepository}
     '';
   officialRepositoryUrl = "file://${officialRepository}";
   lockAgainstOfficial = pname: src:
@@ -261,7 +263,7 @@
   generatedSource = buildLocked "0.0.22" {
     pname = "generated-source";
     src = runCommand "blood-generated-source" {} ''cp -r ${officialProject} "$out"'';
-    lockFile = ./fixtures/locks/official-packages.lock;
+    lockFile = ./fixtures/projects/package-and-lock-pins/package.lock;
   };
   tamperedHash =
     testers.testBuildFailure
@@ -349,48 +351,49 @@
         outputHashMode = null;
       });
 in
-  runCommand "build-blood-package-check" {
-    nativeBuildInputs = [python3 wasmtime];
-  } ''
-    export HOME="$TMPDIR"
-    test "$(${lib.getExe native})" = "hello, app"
-    test "$(${development}/bin/app-dev)" = "hello, app"
-    test "$(${lib.getExe runtimeHost})" = "hello, app"
-    test "$(${lib.getExe dependent})" = "hello, workspace"
-    test "$(${lib.getExe hashedDependent})" = "hello, workspace"
-    test "$(${lib.getExe officialDependent})" = "hello, workspace"
-    test "$(${lib.getExe externalCSource})" = "$(python3 -I -c 'import resource; print(resource.getpagesize())')"
-    test "$(${lib.getExe linked})" = "$((0xcbf43926))"
-    ${lib.optionalString isLinux ''
-      grep -Fq __blood_rt_tls ${lib.getExe runtimeHost}
-      for program in ${linkedInDevShell}/bin/dev ${linkedInDevShell}/bin/release ${linkedInPlainShell}/bin/dev ${linkedInPlainShell}/bin/release; do
-        test "$("$program")" = "$((0xcbf43926))"
-      done
-      for program in ${lib.getExe strict} ${lib.getExe strictDevelopment} ${strictInDevShell}/bin/dev ${strictInDevShell}/bin/release ${strictInPlainShell}/bin/dev ${strictInPlainShell}/bin/release; do
-        test "$("$program")" = 42
-      done
-    ''}
+  assert lib.assertMsg (lib.hasSuffix "/bin/app.exe" (lib.getExe windows)) "lib.getExe of a Windows build differs from the program that it installs";
+    runCommand "build-blood-package-check" {
+      nativeBuildInputs = [python3 wasmtime];
+    } ''
+      export HOME="$TMPDIR"
+      test "$(${lib.getExe native})" = "hello, app"
+      test "$(${development}/bin/app-dev)" = "hello, app"
+      test "$(${lib.getExe runtimeHost})" = "hello, app"
+      test "$(${lib.getExe dependent})" = "hello, workspace"
+      test "$(${lib.getExe hashedDependent})" = "hello, workspace"
+      test "$(${lib.getExe officialDependent})" = "hello, workspace"
+      test "$(${lib.getExe externalCSource})" = "$(python3 -I -c 'import resource; print(resource.getpagesize())')"
+      test "$(${lib.getExe linked})" = "$((0xcbf43926))"
+      ${lib.optionalString isLinux ''
+        grep -Fq __blood_rt_tls ${lib.getExe runtimeHost}
+        for program in ${linkedInDevShell}/bin/dev ${linkedInDevShell}/bin/release ${linkedInPlainShell}/bin/dev ${linkedInPlainShell}/bin/release; do
+          test "$("$program")" = "$((0xcbf43926))"
+        done
+        for program in ${lib.getExe strict} ${lib.getExe strictDevelopment} ${strictInDevShell}/bin/dev ${strictInDevShell}/bin/release ${strictInPlainShell}/bin/dev ${strictInPlainShell}/bin/release; do
+          test "$("$program")" = 42
+        done
+      ''}
 
-    test "$(head -c 4 ${wasm}/lib/app.wasm | od -An -tx1 | tr -d ' ')" = 0061736d
-    wasmtime compile ${wasm}/lib/app.wasm -o app.cwasm
+      test "$(head -c 4 ${wasm}/lib/app.wasm | od -An -tx1 | tr -d ' ')" = 0061736d
+      wasmtime compile ${wasm}/lib/app.wasm -o app.cwasm
 
-    test "$(wasmtime run --invoke exports_add ${wasmLibrary}/lib/exports.wasm 2 40 2>/dev/null)" = 42
-    python3 -I -c 'import ctypes, sys; sys.exit(ctypes.CDLL(sys.argv[1]).exports_add(2, 40) != 42)' \
-      ${cdylib}/lib/libexports${sharedExtension}
-    grep -Fq 'cannot combine with --cdylib' ${libraryAsProgram}/testBuildFailure.log
-    grep -Fq 'cannot combine with --export-rt' ${wasmRuntimeHost}/testBuildFailure.log
-    grep -Fq 'passed=0 failed=1' ${failingTest}/testBuildFailure.log
-    grep -Fq 'lint[unused_local]' ${failingLint}/testBuildFailure.log
-    grep -Fq 'Set lockFile = ./package.lock' ${unreadableLock}/testBuildFailure.log
-    test ${lockedOfficial.blood.version} = 0.0.21
-    test ${generatedSource.blood.version} = 0.0.22
-    for app in ${lib.concatMapStringsSep " " lib.getExe [lockedOfficial redirectedOfficial redirectedToolchain generatedSource defaultRelease]}; do
-      test "$("$app")" = '<h1 id="locked">Locked</h1>'
-    done
-    test "$(${lib.getExe gitDependent})" = "hello and goodbye 33"
-    grep -Fq 'package hash mismatch before parse: md' ${tamperedHash}/testBuildFailure.log
-    grep -Fq "the fetched files differ from the commit's tree" ${incompleteTree}/testBuildFailure.log
-    grep -Fq 'package.lock says refs/tags/v0.1.0' ${movedTag}/testBuildFailure.log
-    test "$(head -c 7 ${staticlib}/lib/libexports.a)" = '!<arch>'
-    touch "$out"
-  ''
+      test "$(wasmtime run --invoke exports_add ${wasmLibrary}/lib/exports.wasm 2 40 2>/dev/null)" = 42
+      python3 -I -c 'import ctypes, sys; sys.exit(ctypes.CDLL(sys.argv[1]).exports_add(2, 40) != 42)' \
+        ${cdylib}/lib/libexports${sharedExtension}
+      grep -Fq 'cannot combine with --cdylib' ${libraryAsProgram}/testBuildFailure.log
+      grep -Fq 'cannot combine with --export-rt' ${wasmRuntimeHost}/testBuildFailure.log
+      grep -Fq 'passed=0 failed=1' ${failingTest}/testBuildFailure.log
+      grep -Fq 'lint[unused_local]' ${failingLint}/testBuildFailure.log
+      grep -Fq 'Set lockFile = ./package.lock' ${unreadableLock}/testBuildFailure.log
+      test ${lockedOfficial.blood.version} = 0.0.21
+      test ${generatedSource.blood.version} = 0.0.22
+      for app in ${lib.concatMapStringsSep " " lib.getExe [lockedOfficial redirectedOfficial redirectedToolchain generatedSource defaultRelease]}; do
+        test "$("$app")" = '<h1 id="locked">Locked</h1>'
+      done
+      test "$(${lib.getExe gitDependent})" = "hello and goodbye 33"
+      grep -Fq 'package hash mismatch before parse: md' ${tamperedHash}/testBuildFailure.log
+      grep -Fq "the fetched files differ from the commit's tree" ${incompleteTree}/testBuildFailure.log
+      grep -Fq 'package.lock says refs/tags/v0.1.0' ${movedTag}/testBuildFailure.log
+      test "$(head -c 7 ${staticlib}/lib/libexports.a)" = '!<arch>'
+      touch "$out"
+    ''

@@ -62,7 +62,17 @@
 
     checks = forAllSystems (pkgs: import ./checks {inherit self nixpkgs pkgs;});
 
-    formatter = forAllSystems (pkgs: pkgs.alejandra);
+    formatter = forAllSystems (pkgs:
+      pkgs.writeShellApplication {
+        name = "alejandra";
+        text = ''
+          if [ "$#" -eq 0 ]; then
+            set -- .
+          fi
+          exec ${lib.getExe pkgs.alejandra} "$@"
+        '';
+        meta.description = "Format the given Nix files, or the current directory without arguments";
+      });
 
     templates = {
       default = self.templates.app;

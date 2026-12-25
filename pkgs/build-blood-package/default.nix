@@ -239,7 +239,7 @@ in
 
       meta =
         {inherit (compiler.meta) platforms;}
-        // lib.optionalAttrs isProgram {mainProgram = binName;}
+        // lib.optionalAttrs isProgram {mainProgram = lib.removePrefix "bin/" artifact;}
         // meta;
     }
   )

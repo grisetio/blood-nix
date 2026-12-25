@@ -10,9 +10,9 @@
   vulkan-loader,
   wayland,
   wgpu-native,
+  release ? callPackage ../release.nix {},
 }: let
   inherit (stdenvNoCC.hostPlatform) isLinux;
-  release = callPackage ../release.nix {};
   wgpuMajor = "29";
   wgpu =
     if lib.versions.major wgpu-native.version == wgpuMajor
