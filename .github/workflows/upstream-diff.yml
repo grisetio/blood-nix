@@ -1,0 +1,113 @@
+name: Upstream changes
+
+on:
+  push:
+    branches: [main]
+    paths: ["pkgs/releases.json"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Pinned Blood release to audit (default is the default release)
+        required: false
+        default: ""
+        type: string
+      previous:
+        description: Older pinned release to compare it with (default is the one pinned before it)
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare the release with the previous one
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.compare.outputs.report }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the releases to compare
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          PREVIOUS: ${{ inputs.previous }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BEFORE" ]; then
+            git show "$BEFORE:pkgs/releases.json" >"$RUNNER_TEMP/before.json"
+            releases=$(python3 -I -B checks/upstream_diff.py plan --before "$RUNNER_TEMP/before.json")
+          else
+            releases=$(python3 -I -B checks/upstream_diff.py plan --version "$VERSION" --previous "$PREVIOUS")
+          fi
+          if [ -z "$releases" ]; then
+            echo "The default release did not advance, so there is nothing to compare." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          read -r previous version <<<"$releases"
+          {
+            echo "previous=$previous"
+            echo "version=$version"
+          } >>"$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.version != ''
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+      - name: Compare what they ship
+        id: compare
+        if: steps.plan.outputs.version != ''
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          report=$(nix shell --inputs-from "git+file://$PWD?shallow=1" nixpkgs#just --command just upstream-diff "$VERSION" "$PREVIOUS")
+          echo "${report:-Blood v$VERSION ships the same surfaces as v$PREVIOUS.}" >>"$GITHUB_STEP_SUMMARY"
+          delimiter=$(</proc/sys/kernel/random/uuid)
+          {
+            echo "report<<$delimiter"
+            echo "$report"
+            echo "$delimiter"
+          } >>"$GITHUB_OUTPUT"
+
+  report:
+    name: Track the changes in an issue
+    needs: compare
+    if: ${{ !cancelled() && github.event_name == 'push' && (needs.compare.outputs.report != '' || needs.compare.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: ${{ github.workflow }}-report
+      cancel-in-progress: false
+    steps:
+      - name: Open this release's issue or update it
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ needs.compare.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Audit upstream changes in Blood ${{ needs.compare.outputs.version && format('v{0}', needs.compare.outputs.version) || 'releases' }}
+        run: |
+          set -euo pipefail
+          failure="Comparing this release with the previous default failed at $GITHUB_SHA, so its changes are still unknown: $RUN_URL"
+          issue=$(gh api --method GET --paginate "repos/$GH_REPO/issues" -f state=all -f creator='github-actions[bot]' -F per_page=100 |
+            jq --slurp --arg title "$TITLE" 'add | map(select(.title == $title and .pull_request == null)) | sort_by(.state != "open") | .[0] // empty')
+          number=$(jq --raw-output .number <<<"$issue")
+          if [ -z "$issue" ]; then
+            gh issue create --title "$TITLE" --body "${REPORT:-$failure}"
+          elif [ -z "$REPORT" ]; then
+            gh issue comment "$number" --body "$failure"
+          elif [ "$(jq --raw-output .body <<<"$issue")" != "$REPORT" ]; then
+            gh api --method PATCH "repos/$GH_REPO/issues/$number" -f state=open -f body="$REPORT" --silent
+          fi
