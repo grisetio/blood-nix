@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -323,6 +324,31 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(urlopen.call_count, 3)
         self.assertEqual(sleep.call_args_list, [mock.call(1), mock.call(2)])
 
+    def test_retries_a_truncated_response(self) -> None:
+        url = "https://github.com/truncated"
+        connection = mock.Mock()
+        connection.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\npart")
+        truncated = http.client.HTTPResponse(connection)
+        truncated.begin()
+        with (
+            mock.patch.object(bump.urllib.request, "urlopen", side_effect=[truncated, io.BytesIO(b"complete")]) as urlopen,
+            mock.patch.object(bump.time, "sleep") as sleep,
+        ):
+            self.assertEqual(bump.fetch_bytes(url), b"complete")
+        self.assertEqual(urlopen.call_count, 2)
+        self.assertEqual(sleep.call_args_list, [mock.call(1)])
+
+    def test_reports_a_response_that_stays_truncated(self) -> None:
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"part", 4)
+        with (
+            mock.patch.object(bump.urllib.request, "urlopen", return_value=response) as urlopen,
+            mock.patch.object(bump.time, "sleep"),
+            self.assertRaisesRegex(bump.BumpError, "https://github.com/truncated.*IncompleteRead"),
+        ):
+            bump.fetch_bytes("https://github.com/truncated")
+        self.assertEqual(urlopen.call_count, bump.ATTEMPTS)
+
     def test_stops_after_max_retry_attempts(self) -> None:
         url = "https://github.com/down"
         failures = [urllib.error.HTTPError(url, 502, "Bad Gateway", None, None) for _ in range(bump.ATTEMPTS)]
@@ -474,6 +500,18 @@ class CommandTest(unittest.TestCase):
                 self.responses["https://api.github.com/repos/anomalyco/blood/releases/latest"] = payload
                 self.assert_refuses("no tag_name")
 
+    def test_refuses_to_plan_without_changing_the_default(self) -> None:
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(bump, "fetch_bytes", self.fetch),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as refusal,
+        ):
+            bump.main(["--pin", str(self.pin), "--plan", "--no-default"])
+        self.assertEqual(refusal.exception.code, 2)
+        self.assertIn("--no-default cannot be used with --plan", stderr.getvalue())
+        self.assertEqual(self.requests, [])
+
     def test_finds_the_pin_from_a_subdirectory(self) -> None:
         nested = self.root / "a/b"
         nested.mkdir(parents=True)
@@ -586,6 +624,12 @@ class RepositoryPinTest(unittest.TestCase):
             self.assertIn(f"https://raw.githubusercontent.com/grisetio/blood-nix/assets/{asset}", readme)
         self.assertLessEqual(readme_versions(readme), {default, earliest})
 
+    def test_every_readme_version_follows_a_future_release(self) -> None:
+        readme = (SCRIPT.parents[2] / "README.md").read_text(encoding="utf-8")
+        synced = bump.sync_readme(readme, "99.0.0", "0.0.19")
+        self.assertEqual(readme_versions(synced), {"0.0.19", "99.0.0"})
+        self.assertEqual(set(bump.README_ATTRIBUTE.findall(synced)), {"blood_99_0_0"})
+
     def test_readme_version_scanner_catches_v_prefixes_and_handles_prereleases(self) -> None:
         self.assertEqual(readme_versions('Try Blood v0.0.21.\nversion = "0.1.0";\n'), {"0.0.21"})
         self.assertEqual(readme_versions("Blood 0.1.0\n"), {"0.1.0"})
@@ -651,6 +695,11 @@ class PlanUpdatesTest(unittest.TestCase):
             plan,
             {"ready": True, "current": "0.0.20", "target": "0.0.22", "missing": ["0.0.21"], "promote": True},
         )
+
+    def test_needs_a_requested_version_or_the_latest_release(self) -> None:
+        current = {"default": "0.0.20", "oldestPin": "0.0.20", "releases": {"0.0.20": OLD_RELEASE}}
+        with self.assertRaisesRegex(bump.BumpError, "needs a requested version or the latest GitHub release"):
+            bump.plan_updates(current, [], None, None)
 
 
 if __name__ == "__main__":

@@ -136,7 +136,7 @@ This builds the `entry` from `package.blood` in release mode, runs `blood check`
 | `extraBuildFlags` | `[]` | More `blood build` arguments |
 | `extraTestFlags` | `[]` | More `blood test` arguments |
 | `depsHash` | `null` | One hash for all external packages, if Nix can't use [`package.lock`](#external-dependencies) |
-| `toolchain` | `null` | Blood version to use, such as `"0.0.22"` |
+| `toolchain` | `null` | Blood version to use, as an `"X.Y.Z"` string. It wins over the version that the project [pins](#compiler-version). |
 | `lockFile` | `null` | A `package.lock` to use instead of the one in `src`. With `depsHash`, only the version comes from it. |
 | `allowOldToolchain` | `false` | Allow a version below Blood's security floor |
 | `blood` | `null` | Blood package to use, whatever the project pins |
@@ -396,7 +396,7 @@ programs.zed-editor.userSettings.lsp.blood.binary.arguments = [
 ];
 ```
 
-If you set `binary.path` or `binary.arguments`, supply the full argument list, including `"lsp"`. Set environment variables such as `BLOOD_DB` and `BLOOD_STD_STORE` in `binary.env`. Zed also sends `initialization_options` at startup and `settings` as workspace configuration. Blood 0.0.22 ignores both JSON values.
+If you set `binary.path` or `binary.arguments`, supply the full argument list, including `"lsp"`. Set environment variables such as `BLOOD_DB` and `BLOOD_STD_STORE` in `binary.env`. Zed also sends `initialization_options` at startup and `settings` as workspace configuration. `blood lsp` ignores both JSON values until upstream adds support for them.
 
 ## How the wrapper behaves
 
