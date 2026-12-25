@@ -1,7 +1,7 @@
 {
   lib,
-  b3sum,
   blood,
+  bloodReleases,
   buildBloodPackage,
   callPackage,
   devShell,
@@ -15,7 +15,6 @@
   zlib,
 }: let
   inherit (stdenv.hostPlatform) isLinux;
-  inherit (import ../pkgs/lock.nix {inherit lib;}) officialUrl;
   sharedExtension = stdenv.hostPlatform.extensions.sharedLibrary;
 
   app = {
@@ -138,9 +137,9 @@
       rm -rf "$out/hooks" "$out/info" "$out/description" "$out/branches"
       printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n' >"$out/config"
     '';
-  lockedGitApp =
+  lockedGitApp = compiler:
     runCommand "blood-locked-git-app" {
-      nativeBuildInputs = [blood];
+      nativeBuildInputs = [compiler];
       env.BLOOD_PKG_ALLOW_LOCAL = "1";
     } ''
       export HOME="$TMPDIR"
@@ -151,12 +150,33 @@
       BLOOD_PKG_CACHE="$TMPDIR/cache" blood pkg lock
       rm -rf .blood
     '';
-  dependent = buildBloodPackage {
-    pname = "locked-git-app";
-    version = "0.1.0";
-    src = lockedGitApp;
+  buildLockedGitApp = {
+    compiler,
+    depsHash,
+  }:
+    buildBloodPackage {
+      pname = "locked-git-app";
+      version = "0.1.0";
+      src = lockedGitApp compiler;
+      blood = compiler;
+      inherit depsHash;
+      env.BLOOD_PKG_ALLOW_LOCAL = "1";
+    };
+  withAnyDepsHash = package:
+    package.overrideAttrs (previous: {
+      bloodDeps = previous.bloodDeps.overrideAttrs {
+        outputHash = null;
+        outputHashAlgo = null;
+        outputHashMode = null;
+      };
+    });
+  dependent = withAnyDepsHash (buildLockedGitApp {
+    compiler = blood;
+    depsHash = lib.fakeHash;
+  });
+  hashedDependent = buildLockedGitApp {
+    compiler = bloodReleases."0.0.22";
     depsHash = "sha256-cmkFpvwmBgY1kIAirbbEsKmzjbatauBAXOgThowIay0=";
-    env.BLOOD_PKG_ALLOW_LOCAL = "1";
   };
 
   officialRepository =
@@ -196,19 +216,12 @@
     src,
     buildInputs ? [],
   }:
-    (buildBloodPackage {
+    withAnyDepsHash (buildBloodPackage {
       inherit pname buildInputs;
       version = "0.1.0";
       src = lockAgainstOfficial pname src;
       depsHash = lib.fakeHash;
       env.BLOOD_PKG_OFFICIAL_REPO = officialRepositoryUrl;
-    })
-    .overrideAttrs (previous: {
-      bloodDeps = previous.bloodDeps.overrideAttrs (_: {
-        outputHash = null;
-        outputHashAlgo = null;
-        outputHashMode = null;
-      });
     });
   officialDependent = buildAgainstOfficial {
     pname = "locked-official-app";
@@ -222,7 +235,7 @@
   unreadableLock = testers.testBuildFailure (buildBloodPackage {
     pname = "unreadable-lock";
     version = "0.1.0";
-    src = lockedGitApp;
+    src = lockedGitApp blood;
   });
 
   officialProject = ./fixtures/projects/lock-pin;
@@ -258,46 +271,14 @@
     }).bloodDeps;
 
   makeOfflineDeps = callPackage ../pkgs/build-blood-package/offline-deps.nix;
-  defaultReleaseSource =
-    runCommand "blood-default-release-source" {
-      nativeBuildInputs = [b3sum blood git];
-      inherit (blood) commitObject;
-    } ''
-      export HOME="$TMPDIR" BLOOD_PKG_CACHE="$TMPDIR/cache"
-      { printf 'commit\0'; printf %s "$commitObject" | base64 -d; } >"$TMPDIR/commit"
-      bash ${../pkgs/build-blood-package/git-mirror.sh} ${officialUrl} ${blood.commit} ${blood.source} "$TMPDIR/commit" refs/tags/v${blood.version}
-      git --git-dir="$(echo "$BLOOD_PKG_CACHE"/git/*.git)" fsck --connectivity-only
-      cp -r --no-preserve=mode ${officialProject} "$out"
-      cd "$out"
-      rm package.lock
-      blood pkg lock --offline
-      rm -rf .blood
-    '';
+  defaultReleaseProject = callPackage ./default-release.nix {inherit blood;};
   defaultRelease =
     (buildBloodPackage {
       pname = "default-release";
       version = "0.1.0";
-      src = defaultReleaseSource;
+      src = defaultReleaseProject.source;
     })
-    .overrideAttrs {
-      bloodDeps = makeOfflineDeps {} {
-        name = "default-release-blood-deps";
-        src = defaultReleaseSource;
-        dontFixup = true;
-        compiler = blood;
-        lock = {
-          file = "package.lock";
-          deps = [
-            {
-              name = "md";
-              url = officialUrl;
-              ref = "refs/tags/v${blood.version}";
-              inherit (blood) commit;
-            }
-          ];
-        };
-      };
-    };
+    .overrideAttrs {bloodDeps = defaultReleaseProject.deps {};};
 
   gitPackages =
     runCommand "blood-git-packages" {
@@ -376,6 +357,7 @@ in
     test "$(${development}/bin/app-dev)" = "hello, app"
     test "$(${lib.getExe runtimeHost})" = "hello, app"
     test "$(${lib.getExe dependent})" = "hello, workspace"
+    test "$(${lib.getExe hashedDependent})" = "hello, workspace"
     test "$(${lib.getExe officialDependent})" = "hello, workspace"
     test "$(${lib.getExe externalCSource})" = "$(python3 -I -c 'import resource; print(resource.getpagesize())')"
     test "$(${lib.getExe linked})" = "$((0xcbf43926))"

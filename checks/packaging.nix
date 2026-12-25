@@ -74,6 +74,15 @@ in
     refuses blood toolchain --color never install ${version}
     refuses blood --json toolchain --format=json install ${version}
     refuses blood toolchain -- default ${version}
+    succeeds blood check --help
+    sed -n 's/^global: //p' "$TMPDIR/log" | sed 's/, /\n/g' >"$TMPDIR/global-flags"
+    grep -Fxq -- '--db DIR' "$TMPDIR/global-flags"
+    while read -r flag value; do
+      capture blood "$flag" $value update
+      if [ "$status" -ne 2 ] || ! grep -Eq 'is disabled in Nix-managed installs|cannot be used with `update`' "$TMPDIR/log"; then
+        fail "expected no global flag to reach the updater: $flag"
+      fi
+    done <"$TMPDIR/global-flags"
     hint="run it's-custom \"now\" & here"
     refuses ${customHint}/bin/blood update
     refuses ${customHint}/bin/blood-dev update

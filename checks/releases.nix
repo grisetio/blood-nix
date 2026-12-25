@@ -61,7 +61,7 @@
   in
     !hasSeed release || !bloodReleases ? ${release.seed.version} || drvPath (release.seedArchive system) == drvPath pinnedSeed.unwrapped.src;
 
-  previousReleases = lib.filter (version: version != blood.version && lib.versionAtLeast version blood.oldestPin) (builtins.attrNames bloodReleases);
+  previousReleases = lib.filter (version: lib.versionOlder version blood.version) (builtins.attrNames bloodReleases);
   latestPrevious = lib.take 1 (lib.sort (left: right: lib.versionOlder right left) previousReleases);
 in
   assert lib.assertMsg (lib.all (version: evaluated.${version}.version == version) (builtins.attrNames evaluated)) "bloodReleases has a key that differs from its package's version";

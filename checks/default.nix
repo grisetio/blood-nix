@@ -30,6 +30,7 @@ in
     blood-skill = callPackage ./skill.nix {inherit blood blood-skill blood-skill-nix;};
     build-blood-package = callPackage ./build-blood-package.nix {
       inherit blood;
+      inherit (self.legacyPackages.${system}) bloodReleases;
       inherit (self.lib.${system}) buildBloodPackage;
       devShell = self.devShells.${system}.default;
     };

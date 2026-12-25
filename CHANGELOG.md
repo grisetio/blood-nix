@@ -8,6 +8,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Tagged releases on [FlakeHub](https://flakehub.com/flake/grisetio/blood-nix). A flake input can follow them with `https://flakehub.com/f/grisetio/blood-nix/0.*`.
 
+### Changed
+
+- The default release is Blood `v0.0.23`. It raises Blood's security floor from `v0.0.20` to `v0.0.23`, so a project that pins an older release must upgrade or set `allowOldToolchain = true`.
+- With `depsHash`, `buildBloodPackage` downloads the packages again when the Blood release changes. It used to reuse the old download, which `v0.0.23` refuses with `missing or invalid package provenance receipt`. If you move a project to `v0.0.23`, replace its `depsHash` with the hash that Nix reports.
+
+### Fixed
+
+- `mkDevShell` puts packages where Blood `v0.0.23` reads them, in `~/.cache/blood/v1/pkgs`, and follows `BLOOD_CACHE_DIR`. Shells with an older compiler still use `~/.cache/blood/pkgs`.
+- `mkDevShell` creates the package cache so that only you can write to it. Blood `v0.0.23` ignores a cache that your group can write to.
+
 ## 0.3.0 - 2026-12-25
 
 ### Added

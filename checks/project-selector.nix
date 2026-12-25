@@ -4,7 +4,7 @@
   pkgs,
   runCommand,
 }: let
-  inherit (pkgs.stdenv.hostPlatform) system;
+  inherit (pkgs.stdenv.hostPlatform) isLinux system;
   inherit (self.legacyPackages.${system}) bloodReleases;
   inherit (self.lib.${system}) buildBloodPackage mkDevShell selectBlood;
   inherit (self.packages.${system}) blood;
@@ -150,6 +150,14 @@
         lockFile = locks + "/symbolic-rev.lock";
         depsHash = lib.fakeHash;
       }).drvPath);
+    testDepsHashRefetchesForAnotherRelease = let
+      fetchedBy = release:
+        (dependencies {
+          blood = bloodReleases.${release};
+          depsHash = lib.fakeHash;
+        }).outPath;
+    in
+      expect false (fetchedBy pinned == fetchedBy blood.version);
     testNoLockedDeps = expect null (buildBloodPackage (app ../templates/app)).bloodDeps;
     testCompilerWithoutLldEvaluates = let
       customBlood = removeAttrs blood ["lld"];
@@ -344,32 +352,38 @@
       touch "$out"
     '';
 
-  enterShell = name: args: script:
-    (shellFor args).overrideAttrs {
+  enterShell = name: project: shell: script:
+    shell.overrideAttrs {
       name = "blood-dev-shell-${name}";
       buildPhase = ''
         export HOME="$TMPDIR/home" BLOOD_OFFLINE=1
         mkdir "$HOME"
-        cp -r --no-preserve=mode ${projects + "/lock-pin"} project
+        cp -r --no-preserve=mode ${project} project
         cd project
         enter() {
           eval "$shellHook"
         }
-        ${script}
+        (
+          ${script}
+        )
         touch "$out"
       '';
     };
-  seededShell =
-    enterShell "seeded" {
-      shellHook = ''
-        blood check >"$TMPDIR/checked-by-user-hook"
-      '';
-    } ''
+  enterSeededShell = {
+    name,
+    project,
+    shell,
+    cache,
+    locations ? [],
+    extraScript ? "",
+  }:
+    enterShell name project shell ''
+      umask 002
       enter
       grep -Fx 'ok: check' "$TMPDIR/checked-by-user-hook"
       blood test
 
-      cache="$HOME/.cache/blood/pkgs"
+      cache="$HOME/.cache/blood/${cache}"
       test -z "$(find "$HOME/.cache" -type l)"
       test -z "$(find "$cache" -mindepth 1 -type d ! -perm 755)"
       test -z "$(find "$cache" -mindepth 2 -type f -perm /222)"
@@ -383,9 +397,9 @@
       test -d "$tree"
       test -d "$cache/added-by-user"
       rmdir "$cache/added-by-user"
-      diff -r ${(shellFor {}).bloodDeps} "$cache"
+      diff -r ${shell.bloodDeps} "$cache"
 
-      for location in "HOME=$TMPDIR/another-home" "XDG_CACHE_HOME=$TMPDIR/xdg" "XDG_CACHE_HOME=relative" "BLOOD_PKG_CACHE=$TMPDIR/own-cache"; do
+      for location in "HOME=$TMPDIR/another-home" "XDG_CACHE_HOME=$TMPDIR/xdg" "XDG_CACHE_HOME=relative" "BLOOD_CACHE_DIR=$TMPDIR/cache-root" "BLOOD_PKG_CACHE=$TMPDIR/own-cache" ${lib.escapeShellArgs locations}; do
         rm -rf .blood "$HOME/.cache"
         (
           export "$location"
@@ -393,15 +407,61 @@
           blood check
         )
       done
-      test ! -e relative/blood/pkgs
+      test ! -e "relative/blood/${cache}"
+      ${extraScript}
     '';
-  refusedShell = enterShell "refused" {lockFile = locks + "/tampered-hash.lock";} ''
+  checkFromUserHook = ''
+    blood check >"$TMPDIR/checked-by-user-hook"
+  '';
+  seededShell = enterSeededShell {
+    name = "seeded";
+    project = projects + "/lock-pin";
+    shell = shellFor {shellHook = checkFromUserHook;};
+    cache = "pkgs";
+    locations = ["HOME="];
+  };
+  defaultReleaseProject = pkgs.callPackage ./default-release.nix {inherit blood;};
+  defaultReleaseShell = mkDevShell.override {offlineDeps = _: defaultReleaseProject.deps {allowRefusal = true;};} {
+    src = projects + "/lock-pin";
+    lockFile = locks + "/third-party.lock";
+    toolchain = blood.version;
+    shellHook = checkFromUserHook;
+  };
+  seededDefaultShell = enterSeededShell {
+    name = "seeded-default";
+    project = defaultReleaseProject.source;
+    shell = defaultReleaseShell;
+    cache = "v1/pkgs";
+    locations = lib.optional isLinux "HOME=";
+    extraScript = ''
+      for bad in "BLOOD_CACHE_DIR=relative-override" "BLOOD_PKG_CACHE=relative-pkg-override"; do
+        rm -rf "$HOME/.cache"
+        (
+          export "$bad"
+          ! enter 2>"$TMPDIR/bad-override.log"
+        )
+        grep -F 'not a usable absolute cache path' "$TMPDIR/bad-override.log"
+        test ! -e relative-override
+        test ! -e relative-pkg-override
+      done
+    '';
+  };
+  seededDefaultFallbackShell = enterShell "seeded-default-fallback" defaultReleaseProject.source defaultReleaseShell ''
+    mkdir -p "$HOME/.cache/blood"
+    chmod 0775 "$HOME/.cache/blood"
+    enter
+    grep -Fx 'ok: check' "$TMPDIR/checked-by-user-hook"
+    blood check
+    test ! -e "$HOME/.cache/blood/v1"
+    test -d "/tmp/blood-cache-$(id -u)/v1/pkgs"
+  '';
+  refusedShell = enterShell "refused" (projects + "/lock-pin") (shellFor {lockFile = locks + "/tampered-hash.lock";}) ''
     enter 2>log
     grep -F 'package hash mismatch before parse: md' log
     grep -F 'seedDeps = false' log
     blood --version
   '';
-  homelessShell = enterShell "homeless" {} ''
+  homelessShell = enterShell "homeless" (projects + "/lock-pin") (shellFor {}) ''
     HOME=/dev/null
     enter 2>log
     grep -F 'Run `blood pkg fetch`' log
@@ -416,7 +476,7 @@
     };
 in
   assert lib.assertMsg (failures == []) "project selector: ${lib.generators.toPretty {} failures}";
-    runCommand "blood-project-selector-check" {inherit homelessShell refusedShell seededShell shellCompiler;} ''
+    runCommand "blood-project-selector-check" ({inherit homelessShell refusedShell seededDefaultShell seededShell shellCompiler;} // lib.optionalAttrs isLinux {inherit seededDefaultFallbackShell;}) ''
       export HOME="$TMPDIR/home" BLOOD_OFFLINE=1
       mkdir "$HOME"
       test "$(${lib.getExe pinnedProgram})" = "hello, app"
