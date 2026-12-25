@@ -39,7 +39,6 @@ jobs:
           set -euo pipefail
           plan=$(python3 -I -B pkgs/update/bump.py --plan ${REQUESTED_VERSION:+"$REQUESTED_VERSION"})
           ready=$(jq --raw-output .ready <<<"$plan")
-          current=$(jq --raw-output .current <<<"$plan")
           target=$(jq --raw-output .target <<<"$plan")
           promote=$(jq --raw-output .promote <<<"$plan")
           missing=$(jq --raw-output '.missing | join(" ")' <<<"$plan")
@@ -66,8 +65,9 @@ jobs:
               exit 0
             fi
             pr_pins=$(gh api "repos/${GH_REPO}/contents/pkgs/releases.json?ref=update/blood" --jq '.content | @base64d')
-            covered=$(jq --argjson plan "$plan" --argjson pr "$pr_pins" '
-              ($pr.default == $plan.target)
+            covered=$(jq --argjson plan "$plan" '
+              . as $pr
+              | ($pr.default == $plan.target)
               and ($pr.releases | has($plan.target))
               and (all($plan.missing[]; . as $v | $pr.releases | has($v)))
             ' <<<"$pr_pins")
@@ -91,13 +91,35 @@ jobs:
           else
             title="chore: add missed Blood releases"
           fi
+          body=$(jq --raw-output '
+            def releases: "https://github.com/anomalyco/blood/releases";
+            def notes: "\(releases)/tag/v\(.)";
+            def files: "\(releases)/download/v\(.)";
+            (.missing | map("- [Blood v\(.) release notes](\(notes))")) as $missed
+            | if .promote then
+                [
+                  "Pins [Blood v\(.target)](\(.target | notes)) (from `v\(.current)`).",
+                  "",
+                  "- [Release notes](\(.target | notes))",
+                  "- [UPGRADE.md](\(.target | files)/UPGRADE.md)",
+                  "- [api-diff.txt](\(.target | files)/api-diff.txt)"
+                ]
+                + if $missed == [] then [] else ["", "Also pins these missed releases:", ""] + $missed end
+              else
+                ["Pins these missed Blood releases. The default release stays `v\(.current)`.", ""] + $missed
+              end
+            | join("\n")
+          ' <<<"$plan")
+          delimiter=$(</proc/sys/kernel/random/uuid)
           {
             echo should_run=true
-            echo "current=${current}"
             echo "version=${target}"
             echo "promote=${promote}"
             echo "missing=${missing}"
             echo "title=${title}"
+            echo "body<<${delimiter}"
+            echo "$body"
+            echo "$delimiter"
           } >>"$GITHUB_OUTPUT"
       - name: Mint updater token
         id: app-token
@@ -145,12 +167,7 @@ jobs:
           delete-branch: true
           commit-message: ${{ steps.check.outputs.title }}
           title: ${{ steps.check.outputs.title }}
-          body: |
-            Pins [Blood v${{ steps.check.outputs.version }}](https://github.com/anomalyco/blood/releases/tag/v${{ steps.check.outputs.version }}) (from `v${{ steps.check.outputs.current }}`).
-
-            - [Release notes](https://github.com/anomalyco/blood/releases/tag/v${{ steps.check.outputs.version }})
-            - [UPGRADE.md](https://github.com/anomalyco/blood/releases/download/v${{ steps.check.outputs.version }}/UPGRADE.md)
-            - [api-diff.txt](https://github.com/anomalyco/blood/releases/download/v${{ steps.check.outputs.version }}/api-diff.txt)
+          body: ${{ steps.check.outputs.body }}
       - name: Enable auto-merge
         if: steps.pull-request.outputs.pull-request-number != '' || steps.check.outputs.enable_auto_merge_pr != ''
         env:

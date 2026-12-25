@@ -4,6 +4,7 @@ import argparse
 import base64
 from collections.abc import Callable
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -91,7 +92,7 @@ def fetch_bytes(url: str) -> bytes:
         except urllib.error.HTTPError as error:
             failure = TransientError if error.code in RETRYABLE_STATUSES else BumpError
             raise failure(f"{url}: {error}") from error
-        except OSError as error:
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as error:
             raise TransientError(f"{url}: {error}") from error
 
     return with_retries(attempt)
@@ -154,9 +155,9 @@ def plan_updates(
 ) -> dict[str, object]:
     if requested is not None:
         target = parse_version(requested)
+    elif latest is None:
+        raise BumpError("a plan needs a requested version or the latest GitHub release")
     else:
-        if latest is None or not isinstance(latest.get("tag_name"), str):
-            raise BumpError("the latest GitHub release has no tag_name")
         target = parse_version(latest["tag_name"])
         if not has_required_assets(latest, target):
             return {
@@ -185,13 +186,12 @@ def plan_updates(
             continue
         if has_required_assets(entry, candidate):
             missing.add(candidate)
-    promote = target != current["default"] or target not in pinned
     return {
         "ready": True,
         "current": current["default"],
         "target": target,
         "missing": sorted(missing, key=version_order),
-        "promote": promote,
+        "promote": target != current["default"],
     }
 
 
@@ -404,19 +404,20 @@ def bump(pin_path: Path, requested: str | None, *, set_default: bool) -> str:
     if set_default:
         updated["default"] = version
         updated["oldestPin"] = parse_oldest_pin((source.path / DISPATCH).read_text(encoding="utf-8"))
+    changes: dict[Path, str] = {}
     rendered = render(updated)
+    if rendered != text:
+        changes[pin_path] = rendered
     readme_path = readme_for_pin(pin_path)
-    earliest = next(iter(updated["releases"]))
-    readme_before = readme_path.read_text(encoding="utf-8") if readme_path is not None else None
-    readme_after = sync_readme(readme_before, updated["default"], earliest) if readme_before is not None else None
-    pin_changed = rendered != text
-    readme_changed = readme_after != readme_before
-    if not pin_changed and not readme_changed:
+    if readme_path is not None:
+        readme = readme_path.read_text(encoding="utf-8")
+        synced = sync_readme(readme, updated["default"], next(iter(updated["releases"])))
+        if synced != readme:
+            changes[readme_path] = synced
+    if not changes:
         return f"{pin_path} already pins Blood v{version}"
-    if pin_changed:
-        write_atomically(pin_path, rendered)
-    if readme_changed and readme_path is not None and readme_after is not None:
-        write_atomically(readme_path, readme_after)
+    for path, contents in changes.items():
+        write_atomically(path, contents)
     if set_default:
         return f"{pin_path}: Blood v{current['default']} -> v{version}"
     return f"{pin_path}: added Blood v{version}; the default stays v{current['default']}"
@@ -429,6 +430,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--plan", action="store_true", help="print the pending update plan as JSON without modifying files")
     parser.add_argument("--pin", type=Path, help=f"pin file to update (default: {PIN} in this checkout)")
     options = parser.parse_args(argv)
+    if options.plan and options.no_default:
+        parser.error("--no-default cannot be used with --plan")
     try:
         pin_path = options.pin or find_pin(Path.cwd())
         if options.plan:
