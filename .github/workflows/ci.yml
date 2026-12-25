@@ -33,7 +33,7 @@ jobs:
       - name: Lint
         run: just lint
       - name: Run unit tests
-        run: python3 -E -s -B -m unittest tests/test_bump.py tests/test_compose_skill.py tests/test_fetch_ci_tools.py tests/test_source_check_plan.py tests/test_verify_source.py
+        run: python3 -E -s -B -m unittest tests/test_bump.py tests/test_compose_skill.py tests/test_fetch_ci_tools.py tests/test_release.py tests/test_source_check_plan.py tests/test_verify_source.py
 
   build:
     name: Build ${{ matrix.system }}

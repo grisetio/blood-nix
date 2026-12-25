@@ -42,6 +42,8 @@ jobs:
           target=$(jq --raw-output .target <<<"$plan")
           promote=$(jq --raw-output .promote <<<"$plan")
           missing=$(jq --raw-output '.missing | join(" ")' <<<"$plan")
+          overdue=$(jq --raw-output '.overdue | map("v\(.version) (published \(.publishedAt))") | join(", ")' <<<"$plan")
+          echo "overdue=${overdue}" >>"$GITHUB_OUTPUT"
           if [ "$ready" != "true" ]; then
             echo "Blood v${target} assets are incomplete; waiting for release upload to finish"
             echo should_run=false >>"$GITHUB_OUTPUT"
@@ -180,3 +182,19 @@ jobs:
           if [ "$auto_merge" != "true" ]; then
             gh pr merge --auto --squash "$PR_NUMBER"
           fi
+      - name: Fail if main is more than 24 hours behind Blood
+        if: ${{ !cancelled() && steps.check.outputs.overdue != '' }}
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          OVERDUE: ${{ steps.check.outputs.overdue }}
+        run: |
+          set -euo pipefail
+          pull_request=$(gh pr list --head update/blood --state open --json url,isCrossRepository --jq 'map(select(.isCrossRepository == false)) | .[0].url // empty')
+          if [ -n "$pull_request" ]; then
+            next="Get $pull_request merged. The updater does not touch it while it has extra commits or file changes."
+          else
+            next="No update/blood pull request is open, so check why this run did not open one."
+          fi
+          echo "::error title=Blood update is overdue::main is more than 24 hours behind Blood $OVERDUE. $next"
+          exit 1

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import base64
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 import hashlib
 import http.client
 import json
@@ -26,6 +27,8 @@ CHECKSUMS = "SHA256SUMS.txt"
 DISPATCH = Path("compiler/drive_core/toolchain/dispatch.blood")
 SEED = Path(".github/release/seed.json")
 ATTEMPTS = 4
+RELEASES_PER_PAGE = 100
+OVERDUE_AFTER = timedelta(hours=24)
 RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?", re.ASCII)
 README_ATTRIBUTE = re.compile(r"\bblood_\d+_\d+_\d+(?:_[0-9A-Za-z_]+)?\b", re.ASCII)
@@ -141,10 +144,38 @@ def latest_version() -> str:
 
 
 def published_releases_payload() -> list[dict[str, Any]]:
-    payload = json.loads(fetch_bytes(f"{API}/repos/{REPO}/releases?per_page=100"))
-    if not isinstance(payload, list):
-        raise BumpError("the GitHub releases response is not a list")
-    return [entry for entry in payload if isinstance(entry, dict)]
+    releases: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        payload = json.loads(fetch_bytes(f"{API}/repos/{REPO}/releases?per_page={RELEASES_PER_PAGE}&page={page}"))
+        if not isinstance(payload, list):
+            raise BumpError("the GitHub releases response is not a list")
+        releases.extend(entry for entry in payload if isinstance(entry, dict))
+        if len(payload) < RELEASES_PER_PAGE:
+            return releases
+        page += 1
+
+
+def publication_time(release: dict[str, Any]) -> datetime:
+    published_at = release.get("published_at")
+    try:
+        return datetime.strptime(published_at, "%Y-%m-%dT%H:%M:%S%z")
+    except (TypeError, ValueError) as error:
+        raise BumpError(f"the GitHub release {release.get('tag_name')} has no usable published_at: {published_at!r}") from error
+
+
+def eligible_releases(published: list[dict[str, Any]]) -> dict[str, datetime]:
+    eligible: dict[str, datetime] = {}
+    for entry in published:
+        if entry.get("draft") or entry.get("prerelease"):
+            continue
+        tag = entry.get("tag_name")
+        if not isinstance(tag, str):
+            continue
+        version = tag.removeprefix("v")
+        if VERSION.fullmatch(version) and has_required_assets(entry, version):
+            eligible[version] = publication_time(entry)
+    return eligible
 
 
 def plan_updates(
@@ -152,46 +183,39 @@ def plan_updates(
     published: list[dict[str, Any]],
     latest: dict[str, Any] | None,
     requested: str | None,
+    now: datetime,
 ) -> dict[str, object]:
     if requested is not None:
         target = parse_version(requested)
+        ready = True
     elif latest is None:
         raise BumpError("a plan needs a requested version or the latest GitHub release")
     else:
         target = parse_version(latest["tag_name"])
-        if not has_required_assets(latest, target):
-            return {
-                "ready": False,
-                "current": current["default"],
-                "target": target,
-                "missing": [],
-                "promote": False,
-            }
+        ready = has_required_assets(latest, target)
     floor = version_order(current["oldestPin"])
+    default_key = version_order(current["default"])
     target_key = version_order(target)
-    pinned = set(current["releases"])
-    missing: set[str] = set()
-    for entry in published:
-        if entry.get("draft") or entry.get("prerelease"):
-            continue
-        tag = entry.get("tag_name")
-        if not isinstance(tag, str):
-            continue
-        candidate = tag.removeprefix("v")
-        if not VERSION.fullmatch(candidate) or candidate == target or candidate in pinned:
-            continue
-        if version_order(candidate) < floor:
-            continue
-        if requested is not None and version_order(candidate) > target_key:
-            continue
-        if has_required_assets(entry, candidate):
-            missing.add(candidate)
+    eligible = eligible_releases(published)
+    unpinned = {
+        version
+        for version in eligible
+        if version not in current["releases"]
+        and version_order(version) >= floor
+        and (requested is None or version_order(version) <= target_key)
+    }
+    newer_than_default = {version for version in eligible if default_key < version_order(version) <= target_key}
     return {
-        "ready": True,
+        "ready": ready,
         "current": current["default"],
         "target": target,
-        "missing": sorted(missing, key=version_order),
-        "promote": target != current["default"],
+        "missing": sorted(unpinned - {target}, key=version_order) if ready else [],
+        "promote": ready and target != current["default"],
+        "overdue": [
+            {"version": version, "publishedAt": eligible[version].isoformat()}
+            for version in sorted(unpinned | newer_than_default, key=version_order)
+            if now - eligible[version] > OVERDUE_AFTER
+        ],
     }
 
 
@@ -438,7 +462,7 @@ def main(argv: list[str]) -> int:
             current = json.loads(pin_path.read_text(encoding="utf-8"))
             latest = None if options.version else latest_release_payload()
             published = published_releases_payload()
-            print(json.dumps(plan_updates(current, published, latest, options.version)))
+            print(json.dumps(plan_updates(current, published, latest, options.version, datetime.now(timezone.utc))))
         else:
             print(bump(pin_path, options.version, set_default=not options.no_default))
     except (BumpError, OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:

@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Automatic releases of blood-nix. When the default Blood release changes and passes its rebuild from source, a new minor version is tagged and published to GitHub and FlakeHub.
+
 ## 0.4.0 - 2026-12-25
 
 ### Added
