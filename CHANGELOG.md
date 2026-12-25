@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Tagged releases on [FlakeHub](https://flakehub.com/flake/grisetio/blood-nix). A flake input can follow them with `https://flakehub.com/f/grisetio/blood-nix/0.*`.
+
 ### Changed
 
 - The default release is Blood `v0.0.23`. It raises Blood's security floor from `v0.0.20` to `v0.0.23`, so a project that pins an older release must upgrade or set `allowOldToolchain = true`.

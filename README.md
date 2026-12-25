@@ -53,6 +53,12 @@ Add it to a flake:
 }
 ```
 
+That URL follows `main`. To follow tagged releases instead, use [FlakeHub](https://flakehub.com/flake/grisetio/blood-nix):
+
+```nix
+url = "https://flakehub.com/f/grisetio/blood-nix/0.*";
+```
+
 ### Without flakes
 
 `default.nix` gives you the same packages and builders with your own nixpkgs:
