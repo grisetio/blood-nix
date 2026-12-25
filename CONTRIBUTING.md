@@ -23,6 +23,7 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `just ci` | Runs all of the above except `just fmt` |
 | `just check-platform` | Builds the packages and the checks that depend on the platform. CI runs it on each system, with `--all-systems` on `x86_64-linux`. |
 | `just verify-source` | [Rebuilds the default release from source](README.md#rebuild-a-release-from-source) in about 30 minutes. `just ci` only evaluates it. Pass a version to rebuild another release. |
+| `just upstream-diff` | Prints what the default release ships that the one pinned before it does not, and the reverse. Pass a version, and then an older one, to compare other releases. It needs `gh auth login` or `GH_TOKEN`. |
 
 ## Layout
 
@@ -52,6 +53,7 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/update/release.py` | Dates `CHANGELOG.md` and plans the tag for the [Release workflow](#release-blood-nix) |
 | `checks/source.nix`, `checks/verify_source.py` | `tests.source`, which `just verify-source` builds |
 | `checks/source_check_plan.py` | Decides whether the Verify source workflow can rebuild a release on a system |
+| `checks/upstream_diff.py` | Chooses the releases that `just upstream-diff` compares and writes its report |
 | `checks/` | Nix checks, the comment scanner and the lint tools CI downloads |
 
 ## Pin a release
@@ -79,6 +81,16 @@ Each entry holds what the updater verified:
 `project-selector` compares the compiler that blood-nix chooses with the one that Blood itself would run for the same manifest.
 
 The `releases` check evaluates every release, but it runs only the newest one that is neither the default nor older than `oldestPin`. It also evaluates `tests.source` for every release that pins a seed for the system, and fails if `tests.source` evaluates without one.
+
+When a new default release reaches `main`, the Upstream changes workflow compares it with the default it replaced. It opens an issue only if one of these changed:
+
+- Files and directories in `editors/`, except tests and Markdown
+- The names of the release's assets. `platforms` can't show a new one, because the updater pins a fixed list.
+- Executables in the `x86_64-linux` archive, outside `std-store/`
+- `libs` in each `package.blood` under `pkg/`
+- The `--emit` kinds and `--target` names of `blood build`
+
+The comparison fails if it can't read one of them, and the workflow then opens the issue with a link to the failed run.
 
 ## Release blood-nix
 
