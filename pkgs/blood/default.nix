@@ -15,7 +15,8 @@
 }: let
   inherit (stdenvNoCC.hostPlatform) isDarwin isLinux;
   cc = callPackage ./cc.nix {inherit clang;};
-  fallbackPath = lib.makeBinPath ([git lld] ++ lib.optionals isLinux [cc]);
+  linker = callPackage ../lld.nix {inherit lld;};
+  fallbackPath = lib.makeBinPath ([git linker] ++ lib.optionals isLinux [cc]);
   unwrapped = callPackage ./unwrapped.nix {inherit blood-skill fallbackPath release;};
   defaultCC = "${cc}/bin/clang";
   defaultSDK = lib.optionalString isDarwin apple-sdk.sdkroot;
@@ -59,6 +60,7 @@ in
 
     passthru = {
       inherit cc unwrapped;
+      lld = linker;
       inherit (release) commit commitObject oldestPin seed source;
       rawSkill = blood-skill;
       skill = callPackage ../blood-skill/nix-managed.nix {

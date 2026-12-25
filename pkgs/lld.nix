@@ -13,6 +13,7 @@ symlinkJoin {
   '';
   meta = {
     inherit (lld.meta) license platforms;
+    priority = (lld.meta.priority or lib.meta.defaultPriority) + 1;
     description = "LLD that records a runtime search path for each Nix library it links";
   };
 }

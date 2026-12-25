@@ -40,7 +40,7 @@
       for tag in ${lib.escapeShellArgs tags}; do
         tagged="$(git rev-parse --verify "$tag^{commit}")"
         if [ "$tagged" != ${commit} ]; then
-          echo "buildBloodPackage: package.lock says $tag of $url is commit ${commit}, but the repository says $tagged. Run blood pkg update." >&2
+          echo "buildBloodPackage: package.lock says $tag of $url is commit ${commit}, but the repository says $tagged. Run blood pkg update. If mkDevShell needs this package, set seedDeps = false to open the shell first." >&2
           exit 1
         fi
       done

@@ -154,7 +154,7 @@ in {
             message = "programs.blood.editors.${name}.enable is set, but programs.${editorProgram name}.enable is not, so the editor would not load Blood support.";
           }) (builtins.attrNames editorConfigs);
         home = {
-          packages = [cfg.package] ++ lib.optionals isLinux [pkgs.lld] ++ cfg.extraPackages;
+          packages = [cfg.package] ++ lib.optionals isLinux [cfg.package.lld or self.packages.${system}.blood.lld] ++ cfg.extraPackages;
           file = lib.mkIf cfg.skill.enable (
             lib.mapAttrs' (_: directory: lib.nameValuePair directory {source = skill;}) selected
           );

@@ -28,7 +28,7 @@ in {
   config = lib.mkIf cfg.enable {
     environment.systemPackages =
       [cfg.package]
-      ++ lib.optionals isLinux [pkgs.lld]
+      ++ lib.optionals isLinux [cfg.package.lld or self.packages.${system}.blood.lld]
       ++ cfg.extraPackages;
   };
 }

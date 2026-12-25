@@ -1,6 +1,7 @@
 {
   self,
   lib,
+  buildEnv,
   formats,
   hello,
   helix-unwrapped,
@@ -100,7 +101,7 @@
   };
   unmetAssertions = config: lib.filter (entry: !entry.assertion) config.assertions;
 
-  linker = lib.optionals isLinux [lld];
+  linker = lib.optionals isLinux [blood.lld];
   skillPaths = [
     ".claude/skills/blood"
     ".codex/skills/blood"
@@ -174,6 +175,13 @@
         };
         expected = [pinnedHint] ++ linker ++ [hello];
       };
+      "${name} accepts a package without passthru.lld" = {
+        expr = evaluateSystem module {
+          enable = true;
+          package = hello;
+        };
+        expected = [hello] ++ linker;
+      };
     }) {
       nixos = self.nixosModules.default;
       darwin = self.darwinModules.default;
@@ -213,6 +221,14 @@
           extraPackages = [hello];
         }).home.packages;
       expected = [blood] ++ linker ++ [hello];
+    };
+    "home-manager accepts a package without passthru.lld" = {
+      expr =
+        (evaluateHome {
+          enable = true;
+          package = hello;
+        }).home.packages;
+      expected = [hello] ++ linker;
     };
     "home-manager leaves editors alone by default" = {
       expr = editorOutputs (withEditors true {});
@@ -319,6 +335,10 @@
   );
   report = lib.concatMapStringsSep "\n" (failure: "${failure.name}: got ${lib.generators.toPretty {} failure.result}") failures;
   skill = home.home.file.".claude/skills/blood".source;
+  profileWithOwnLinker = buildEnv {
+    name = "blood-profile-with-own-linker";
+    paths = home.home.packages ++ [lld];
+  };
   helixConfig = linkFarm "blood-helix-config" (
     {"helix/languages.toml" = toml.generate "languages.toml" helixHome.programs.helix.languages;}
     // (editorOutputs helixHome).configFiles
@@ -338,6 +358,8 @@ in
       cp ${blood.rawSkill}/SKILL.md patched/SKILL.md
       rm patched/references/nix.md
       diff -r patched ${blood.rawSkill}
+
+      test "$(readlink -f ${profileWithOwnLinker}/bin/ld.lld)" = "$(readlink -f ${lld}/bin/ld.lld)"
 
       export HOME="$TMPDIR/home" XDG_CONFIG_HOME=${helixConfig}
       mkdir -p "$HOME"

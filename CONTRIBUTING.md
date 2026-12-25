@@ -32,21 +32,24 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/releases.json` | Every pinned release and the default one. Change it with `just bump`. |
 | `pkgs/blood/unwrapped.nix` | Unpacks the release and seals the standard library |
 | `pkgs/blood/wrapper.sh` | Wrapper for `blood` and `blood-dev` |
-| `pkgs/blood/cc.nix` | Clang with the system headers in its own directory, where Blood lets an external package's C sources read them |
+| `pkgs/blood/cc.nix` | Clang with the system headers in its own directory, where Blood lets an external package's C sources read them. It turns off `_FORTIFY_SOURCE` for `-O0`, which `blood test` passes. |
 | `pkgs/build-blood-package/` | `buildBloodPackage` |
-| `pkgs/build-blood-package/offline-deps.nix` | Gets the packages in `package.lock` without a hash. It rebuilds the Git mirror that `blood pkg fetch --offline` reads. |
+| `pkgs/build-blood-package/offline-deps.nix` | Gets the packages in `package.lock` without a hash. It rebuilds the Git mirror that `blood pkg fetch --offline` reads. For `mkDevShell`, it reports a lock that Blood refuses instead of failing. |
+| `pkgs/build-blood-package/deps-attrs.nix` | The settings that builds and dev shells share when they get those packages |
 | `pkgs/build-blood-package/git-mirror.sh` | Adds one commit to that mirror and proves that the files match it |
 | `pkgs/build-blood-package/fetch-git-source.nix` | Downloads the files and the commit object of a package that isn't Blood's own |
 | `pkgs/dev-shell.nix` | `mkDevShell` |
+| `pkgs/seed-package-cache.sh` | Copies the packages in `package.lock` into the user's Blood cache when a dev shell opens |
 | `pkgs/select-blood.nix` | `selectBlood`, which decides the compiler version for a project |
 | `pkgs/lock.nix` | Reads `package.lock` and `toolchain:` during evaluation, and never builds anything to do it |
 | `pkgs/blood-data.nix` | Parser for Blood's data files |
 | `pkgs/blood-ui/` | `blood-ui`. Its copy of `libwgpu_native.so` records where the Vulkan loader is, because a library does not use the search path of the program that loads it. Its setup hook sets `INCLUDE`, which Clang ignores on Linux but Blood adds to its object cache key. Without that, a dev shell would reuse objects built before you added `blood-ui`. |
 | `pkgs/blood-vscode/` | The VS Code extension. `manifest.json` is merged into upstream's `package.json`. |
 | `pkgs/blood-vscode/client/` | Its language client, bundled into one file. After you change `package.json`, run `npm install --package-lock-only` there. |
-| `pkgs/lld.nix` | LLD for builds and dev shells. Its `ld.lld` records where each C library is, which plain LLD does not. |
+| `pkgs/lld.nix` | `blood.lld`, the LLD for the compiler, builds, dev shells and modules. Its `ld.lld` records where each C library is, which plain LLD does not. |
 | `modules/` | `system.nix` for NixOS and nix-darwin, and `home-manager.nix` |
 | `checks/source.nix`, `checks/verify_source.py` | `tests.source`, which `just verify-source` builds |
+| `checks/source_check_plan.py` | Decides whether the Verify source workflow can rebuild a release on a system |
 | `checks/` | Nix checks, the comment scanner and the lint tools CI downloads |
 
 ## Pin a release

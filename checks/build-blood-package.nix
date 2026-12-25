@@ -6,6 +6,7 @@
   callPackage,
   devShell,
   git,
+  mkShell,
   python3,
   runCommand,
   stdenv,
@@ -50,18 +51,35 @@
     src = ./fixtures/ffi;
     buildInputs = [zlib];
   };
-  linkedInDevShell =
-    runCommand "blood-linked-in-dev-shell" {
-      inherit (devShell) nativeBuildInputs;
-      buildInputs = [zlib];
-    } ''
-      export HOME="$TMPDIR/home"
-      mkdir -p "$HOME"
-      cp -r --no-preserve=mode ${./fixtures/ffi} source
-      cd source
-      blood test
-      blood build -o "$out"
-    '';
+  strictC = {
+    pname = "strict-c";
+    version = "0.1.0";
+    src = ./fixtures/warnings-as-errors;
+  };
+  strict = buildBloodPackage strictC;
+  strictDevelopment = buildBloodPackage (strictC // {release = false;});
+
+  buildInShell = name: shell: src:
+    shell.overrideAttrs {
+      name = "blood-${name}";
+      buildPhase = ''
+        export HOME="$TMPDIR/home"
+        mkdir -p "$HOME" "$out/bin"
+        cp -r --no-preserve=mode ${src} source
+        cd source
+        blood test
+        blood build --dev -o "$out/bin/dev"
+        blood build -o "$out/bin/release"
+      '';
+    };
+  plainShell = mkShell {
+    packages = [blood];
+    buildInputs = [zlib];
+  };
+  linkedInDevShell = buildInShell "linked-in-dev-shell" (devShell.overrideAttrs {buildInputs = [zlib];}) ./fixtures/ffi;
+  linkedInPlainShell = buildInShell "linked-in-plain-shell" plainShell ./fixtures/ffi;
+  strictInDevShell = buildInShell "strict-in-dev-shell" devShell ./fixtures/warnings-as-errors;
+  strictInPlainShell = buildInShell "strict-in-plain-shell" plainShell ./fixtures/warnings-as-errors;
   failingTest = testers.testBuildFailure (buildBloodPackage (app
     // {
       pname = "failing-test";
@@ -343,7 +361,14 @@ in
     test "$(${lib.getExe officialDependent})" = "hello, workspace"
     test "$(${lib.getExe externalCSource})" = "$(python3 -I -c 'import resource; print(resource.getpagesize())')"
     test "$(${lib.getExe linked})" = "$((0xcbf43926))"
-    ${lib.optionalString isLinux ''test "$(${linkedInDevShell})" = "$((0xcbf43926))"''}
+    ${lib.optionalString isLinux ''
+      for program in ${linkedInDevShell}/bin/dev ${linkedInDevShell}/bin/release ${linkedInPlainShell}/bin/dev ${linkedInPlainShell}/bin/release; do
+        test "$("$program")" = "$((0xcbf43926))"
+      done
+      for program in ${lib.getExe strict} ${lib.getExe strictDevelopment} ${strictInDevShell}/bin/dev ${strictInDevShell}/bin/release ${strictInPlainShell}/bin/dev ${strictInPlainShell}/bin/release; do
+        test "$("$program")" = 42
+      done
+    ''}
 
     test "$(head -c 4 ${wasm}/lib/app.wasm | od -An -tx1 | tr -d ' ')" = 0061736d
     wasmtime compile ${wasm}/lib/app.wasm -o app.cwasm

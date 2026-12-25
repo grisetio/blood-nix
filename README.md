@@ -74,8 +74,10 @@ To pin blood-nix, put a commit in place of `main` and give `fetchTarball` its `s
 | System | Compiler | Requirements |
 |---|---|---|
 | `x86_64-linux` | Upstream release, patched for Nix with bundled C headers | x86-64-v3 CPU |
-| `aarch64-linux` | Upstream release, patched for Nix with bundled C headers | Armv8.2 with dot product |
+| `aarch64-linux` | Upstream release, patched for Nix with bundled C headers | Any 64-bit Arm CPU for `blood` itself. Programs it compiles need Armv8.2 with dot product, unless you set `BLOOD_CPU=generic`. |
 | `aarch64-darwin` | Upstream release, Nix Clang and Apple SDK defaults | macOS 15 or later; programs link without Xcode |
+
+There is no binary cache to add or trust. On Linux, Nix patches the released compiler and then seals its standard library again on your machine, because Blood rejects a library that a different binary sealed. That is the only slow step in installing `blood`. It takes about two minutes of CPU time, spread over all cores, and runs once per release.
 
 ## Outputs
 
@@ -185,6 +187,8 @@ blood-nix.lib.${system}.mkDevShell {
 }
 ```
 
+A plain `pkgs.mkShell` with `blood` in `packages` works the same way.
+
 ### Native UI
 
 `packages.<system>.blood-ui` has the libraries that Blood's `ui` package needs. Add it to `buildInputs`, here and in `mkDevShell`:
@@ -230,6 +234,16 @@ devShells.default = blood-nix.lib.${system}.mkDevShell {
 ```
 
 It takes the same `toolchain`, `lockFile`, `allowOldToolchain` and `blood` arguments as `buildBloodPackage`. Other attributes, such as `buildInputs` and `shellHook`, go to `mkShellNoCC`. In the shell, `BLOOD_NIX_SKILL` is the directory of the agent skill for that compiler.
+
+The packages in `package.lock` are ready when the shell opens, so `blood check`, `blood build`, and `blood test` work offline. Nix gets them [the same way as for a build](#external-dependencies). Before your `shellHook` runs, the shell copies any that are missing into Blood's package cache, which is `~/.cache/blood/pkgs` unless you set `BLOOD_PKG_CACHE` or `XDG_CACHE_HOME`. It never changes a package that is already there, so `blood pkg add` and `blood pkg update` work as usual.
+
+The shell leaves the packages to `blood pkg fetch` in these cases:
+
+- `src` is missing, or a derivation produces it.
+- A package in the lock has no commit hash or no `https://` URL.
+- The lock pins Blood's own packages to a different release than the shell's compiler. Run `blood pkg update` instead.
+
+To turn this off, set `seedDeps = false`. You need that if a package comes from a private repository, because Nix can't download it and the shell won't open.
 
 ### Compiler version
 
@@ -327,7 +341,7 @@ The Home Manager module can also install the agent skill:
 
 The module installs `blood.skill`, which removes upstream's `## Install` section, prepends a `## Nix` section pointing at `github:grisetio/blood-nix`, and adds `references/nix.md`. For the default release, that is `packages.<system>.blood-skill-nix`. `packages.<system>.blood-skill` holds the original.
 
-Every module has `package` and `extraPackages` options. On Linux, each one also installs LLD.
+Every module has `package` and `extraPackages` options. On Linux, each one also installs `blood.lld`, the LLD that `blood` uses. If you install `pkgs.lld` yourself, yours is used instead.
 
 ### Editors
 
@@ -387,8 +401,8 @@ If you set `binary.path` or `binary.arguments`, supply the full argument list, i
 
 - **Updates come from Nix.** `blood update`, `blood toolchain install`, and `blood toolchain default` exit with status 2 and say what to do instead.
 - **The installed compiler runs.** `BLOOD_TOOLCHAIN` defaults to `local`, so a project's `toolchain:` pin does not download another compiler. `buildBloodPackage` and `mkDevShell` follow the pin instead. Set `BLOOD_TOOLCHAIN` to choose one yourself.
-- **Tools are there when you need them.** LLD follows your own `PATH`, so your version wins. `BLOOD_GIT` defaults to Nix's `git` so `blood pkg` does not hit macOS's `/usr/bin/git` shim inside sandboxed builds; set `BLOOD_GIT` to an absolute path to use a different Git.
-- **The right Clang is used.** `BLOOD_CC` defaults to Nix's wrapped `clang`, so programs build without a system compiler. A `clang` on your `PATH` is not used. To use another one, set `BLOOD_CC`.
+- **Tools are there when you need them.** LLD follows your own `PATH`, so your version wins. The LLD that comes with `blood` records where each Nix library is, so programs find their libraries when they run. Plain `pkgs.lld` doesn't. `BLOOD_GIT` defaults to Nix's `git` so `blood pkg` does not hit macOS's `/usr/bin/git` shim inside sandboxed builds; set `BLOOD_GIT` to an absolute path to use a different Git.
+- **The right Clang is used.** `BLOOD_CC` defaults to Nix's wrapped `clang`, so programs build without a system compiler. A `clang` on your `PATH` is not used. To use another one, set `BLOOD_CC`. On Linux, Nix's `_FORTIFY_SOURCE` hardening stays on for optimized builds and is off for unoptimized ones such as `blood test`, because glibc warns about that combination and `-Werror` would turn the warning into an error.
 - **macOS programs link without Xcode.** `SDKROOT` defaults to Nix's Apple SDK. If you set `SDKROOT` or `DEVELOPER_DIR`, your choice wins. Blood still calls Apple's own tools for static libraries, and for dynamic libraries built without LTO, so those need the Xcode command line tools.
 - **C sources in external packages compile on Linux.** Blood lets an external package's C sources read only the package's own files and the headers beside the compiler. The default Clang therefore carries the glibc and Linux kernel headers.
 - **WebAssembly builds work.** For WebAssembly targets on macOS, `BLOOD_CC` defaults to LLVM's unwrapped Clang, because the wrapped one is set up for macOS programs. Nix's hardening flags are off for these targets, because Clang rejects some of them.
@@ -447,6 +461,6 @@ The official file itself is different from `stage2`, because upstream builds it 
 
 The report has the SHA-256, build time, and peak memory of each compiler. To check another pinned release, add its version to the command. This works only on systems that have a pinned seed, and only while upstream still publishes that seed. The seed of `v0.0.19` is gone, so that release can't be checked.
 
-`just ci` doesn't run this check. The [Verify source](.github/workflows/verify-source.yml) workflow runs it for the default release on `x86_64-linux` after a change to `pkgs/releases.json` reaches `main`, so it never holds up an update. You can also start that workflow by hand with a version.
+`just ci` doesn't run this check. The [Verify source](.github/workflows/verify-source.yml) workflow runs it for the default release on `x86_64-linux` and `aarch64-linux` after a change to `pkgs/releases.json` reaches `main`, so it never holds up an update. If either system fails, the workflow opens an issue, or comments on the one that is already open. You can also start it by hand with a version.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development, [CHANGELOG.md](CHANGELOG.md) for changes, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. This repository is under the [MIT license](LICENSE).

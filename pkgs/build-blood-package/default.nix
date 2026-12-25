@@ -36,7 +36,6 @@
   inherit (import ../lock.nix {inherit lib;}) projectManifests readLock;
 
   compiler = selectBlood {inherit allowOldToolchain blood lockFile src toolchain;};
-  lld = callPackage ../lld.nix {};
 
   targetStartsWith = lib.any (prefix: target != null && lib.hasPrefix prefix target);
   targetContains = text: target != null && lib.hasInfix text target;
@@ -107,23 +106,7 @@
       sourceRoot = null;
     }
     args;
-  depsAttrs =
-    {
-      name = "${pname}-${version}-blood-deps";
-      dontConfigure = true;
-      dontBuild = true;
-      dontFixup = true;
-      env =
-        builtins.intersectAttrs {
-          BLOOD_PKG_ALLOW_LOCAL = null;
-          BLOOD_PKG_OFFICIAL_REPO = null;
-          BLOOD_RELEASE_REPO = null;
-          BLOOD_TOOLCHAIN_REPO = null;
-        }
-        env
-        // {BLOOD_TOOLCHAIN = "local";};
-    }
-    // sourceAttrs;
+  depsAttrs = {name = "${pname}-${version}-blood-deps";} // import ./deps-attrs.nix env // sourceAttrs;
 
   fetchedDeps = stdenvNoCC.mkDerivation (depsAttrs
     // {
@@ -185,7 +168,7 @@ in
     ]
     // {
       inherit bloodDeps buildInputs;
-      nativeBuildInputs = [compiler lld] ++ nativeBuildInputs;
+      nativeBuildInputs = [compiler (compiler.lld or (callPackage ../lld.nix {}))] ++ nativeBuildInputs;
       doCheck = doCheck || doLint;
 
       env =

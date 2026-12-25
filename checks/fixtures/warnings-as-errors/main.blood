@@ -1,0 +1,14 @@
+namespace strict_c
+
+extern service Answer {
+    fn from_text() -> u64 = "answer_from_text";
+}
+
+pub fn answer() -> u64 needs { Answer } {
+    Answer.from_text()
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let value = provide { Answer } { answer() }
+    std.sys.Stdio.write_out("$value\n")?
+}

@@ -1,0 +1,12 @@
+Package {
+    name: "strict_c"
+    version: "0.1.0"
+    entry: "strict_c.main"
+    ffi: Ffi {
+        symbols: ["answer_from_text"]
+        common: Link {
+            c_sources: ["answer.c"]
+            c_flags: ["-Wall", "-Wextra", "-Werror"]
+        }
+    }
+}
