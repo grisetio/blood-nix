@@ -27,11 +27,36 @@ in
     postPatch = ''
       jq --arg version ${release.version} \
         --slurpfile manifest ${./manifest.json} \
-        --slurpfile library ${client}/node_modules/vscode-languageclient/package.json \
-        '. * $manifest[0] | .version = $version | .engines = $library[0].engines' \
-        package.json >package.json.new
+        --slurpfile library ${client}/node_modules/vscode-languageclient/package.json '
+          . as $upstream
+          | $manifest[0]
+          | [(del(.contributes) | keys_unsorted[] | [.]), (.contributes | keys_unsorted[] | ["contributes", .])]
+          | map(select(IN($upstream | paths)) | join("."))
+          | if . == [] then $upstream * $manifest[0]
+            else error("upstream now defines \(join(", ")), which pkgs/blood-vscode/manifest.json adds") end
+          | .version = $version
+          | .engines = $library[0].engines
+          | .description = "Blood language support: syntax highlighting and the blood lsp language server"
+        ' package.json >package.json.new
       mv package.json.new package.json
-      cp ${./README.md} README.md
+
+      awk -v languageServer=${./language-server.md} '
+        /^## / { installing = 0 }
+        /^## Install$/ { installing = 1; sections++; while ((getline line < languageServer) > 0) print line; print "" }
+        /^- No language server yet/ {
+          features++
+          print "- Hover, go to definition, document and workspace symbols, folding, and diagnostics, from `blood lsp` ([settings](#language-server))."
+          next
+        }
+        !installing
+        END {
+          if (sections != 1 || features != 1) {
+            print "upstream README.md needs one \"## Install\" section and one \"- No language server yet\" item to replace" >"/dev/stderr"
+            exit 1
+          }
+        }
+      ' README.md >README.md.new
+      mv README.md.new README.md
     '';
 
     buildPhase = ''

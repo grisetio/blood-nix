@@ -2,11 +2,12 @@ local timeout = 60000
 
 local function check_buffer(buffer)
   assert(vim.v.errmsg == "", vim.v.errmsg)
-  local expected = { filetype = "blood", commentstring = "// %s", shiftwidth = 4, tabstop = 4, expandtab = true }
+  local expected = { filetype = "blood", commentstring = "// %s", shiftwidth = 4, expandtab = true }
   for option, value in pairs(expected) do
     local actual = vim.bo[buffer][option]
     assert(actual == value, ("%s is %s"):format(option, vim.inspect(actual)))
   end
+  assert(vim.bo[buffer].indentexpr ~= "", "indentation is off")
 end
 
 local function check_tree_sitter(buffer)
@@ -15,9 +16,17 @@ local function check_tree_sitter(buffer)
   assert(root:named_child_count() > 0, "the syntax tree is empty")
   assert(not root:has_error(), root:sexpr())
 
-  local path = assert(vim.api.nvim_get_runtime_file("queries/blood/highlights.scm", false)[1], "no highlights.scm")
-  local query = vim.treesitter.query.parse("blood", table.concat(vim.fn.readfile(path), "\n"))
-  assert(query:iter_captures(root, buffer)(), "highlights.scm captured nothing")
+  for _, name in ipairs({ "highlights", "folds" }) do
+    local path = assert(vim.api.nvim_get_runtime_file(("queries/blood/%s.scm"):format(name), false)[1], name)
+    local query = vim.treesitter.query.parse("blood", table.concat(vim.fn.readfile(path), "\n"))
+    assert(query:iter_captures(root, buffer)(), name .. ".scm captured nothing")
+  end
+end
+
+local function check_filetype_change(buffer)
+  vim.bo[buffer].filetype = "text"
+  assert(not vim.treesitter.highlighter.active[buffer], "Tree-sitter highlighting is still on")
+  assert(vim.bo[buffer].indentexpr == "", vim.bo[buffer].indentexpr)
 end
 
 local function check_language_server(buffer)
@@ -59,6 +68,7 @@ local passed, failure = xpcall(function()
   else
     check_no_language_server()
   end
+  check_filetype_change(buffer)
 end, debug.traceback)
 
 if not passed then

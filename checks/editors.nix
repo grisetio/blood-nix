@@ -8,10 +8,20 @@
   nodejs,
   python3,
   runCommand,
+  testers,
   tree-sitter-blood,
   wasm-tools,
   writeShellScript,
 }: let
+  upstream = "${blood.source}/editors";
+  redefinedManifestKeys = testers.testBuildFailure (blood-vscode.overrideAttrs {
+    outputChecks = {};
+    prePatch = ''
+      jq '.main = null | .activationEvents = [] | .capabilities = {} | .contributes.configuration = []' \
+        package.json >package.json.new
+      mv package.json.new package.json
+    '';
+  });
   vscodeExtension = "${blood-vscode}/share/vscode/extensions/${blood-vscode.vscodeExtUniqueId}";
   recorder = writeShellScript "record-arguments-then-run-blood" ''
     printf '%s\n' "$@" >"$BLOOD_CHECK_RECORD"
@@ -43,6 +53,17 @@ in
       neovim --cmd 'let g:blood_lsp = v:false'
       neovim --cmd 'lua vim.lsp.enable = nil'
 
+      (
+        cd ${blood.source}
+        test -d skills/blood/examples
+        timeout --kill-after=10 300 nvim --headless --clean -n \
+          --cmd 'set runtimepath^=${blood-nvim}' -l editors/nvim/test/indent.lua
+      )
+      diff -r ${upstream}/nvim/queries ${blood-nvim}/queries
+      (cd ${upstream}/nvim && find . -type f ! -path './test/*' ! -path ./README.md) | while read -r file; do
+        cmp "${upstream}/nvim/$file" "${blood-nvim}/$file"
+      done
+
       timeout --kill-after=10 300 node ${./vscode.js} ${vscodeExtension} app ${recorder}
 
       cd ${vscodeExtension}
@@ -62,6 +83,19 @@ in
           "blood.lsp.env": {}
         }
       ' package.json
+      jq --exit-status --slurpfile upstream ${upstream}/textmate/package.json '
+        . * ($upstream[0] | del(.version, .engines, .description)) == .
+      ' package.json
+      jq --raw-output '.contributes.configuration.properties | keys_unsorted[]' package.json >"$TMPDIR/settings"
+      sed -n 's/^| `\(blood\.lsp\.[a-z]*\)` .*/\1/p' README.md | diff "$TMPDIR/settings" -
+      grep -Fxq '## Debug a program' README.md
+      grep -Fq 'from `blood lsp` ([settings](#language-server))' README.md
+      if grep -Eq 'No language server|^## Install$|vsce package' README.md; then
+        echo "the extension's README still describes upstream's build" >&2
+        exit 1
+      fi
+      grep -F 'upstream now defines main, activationEvents, capabilities, contributes.configuration' \
+        ${redefinedManifestKeys}/testBuildFailure.log
       test -s dist/extension.js
       test -s ThirdPartyNotices.txt
       test -z "$(find . -name node_modules)"

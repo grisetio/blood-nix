@@ -45,7 +45,8 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/lock.nix` | Reads `package.lock` and `toolchain:` during evaluation, and never builds anything to do it |
 | `pkgs/blood-data.nix` | Parser for Blood's data files |
 | `pkgs/blood-ui/` | `blood-ui`. Its copy of `libwgpu_native.so` records where the Vulkan loader is, because a library does not use the search path of the program that loads it. Its setup hook sets `INCLUDE`, which Clang ignores on Linux but Blood adds to its object cache key. Without that, a dev shell would reuse objects built before you added `blood-ui`. |
-| `pkgs/blood-vscode/` | The VS Code extension. `manifest.json` is merged into upstream's `package.json`. |
+| `pkgs/blood-nvim/` | The Neovim plugin. It is upstream's `editors/nvim` plus the files in `runtime/`. If both have a file, upstream's is used. |
+| `pkgs/blood-vscode/` | The VS Code extension. `manifest.json` adds keys to upstream's `package.json`, and the build fails if upstream defines one of them. `language-server.md` replaces `## Install` in upstream's README. |
 | `pkgs/blood-vscode/client/` | Its language client, bundled into one file. After you change `package.json`, run `npm install --package-lock-only` there. |
 | `pkgs/lld.nix` | `blood.lld`, the LLD for the compiler, builds, dev shells and modules. Its `ld.lld` records where each C library is, which plain LLD does not. |
 | `modules/` | `system.nix` for NixOS and nix-darwin, and `home-manager.nix` |

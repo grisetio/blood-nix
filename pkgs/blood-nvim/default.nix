@@ -8,17 +8,17 @@
 vimUtils.buildVimPlugin {
   pname = "blood-nvim";
   inherit (release) version;
-  src = ./runtime;
+  src = "${release.source}/editors/nvim";
 
-  postInstall = ''
-    mkdir -p "$out/ftdetect" "$out/parser" "$out/queries"
-    cp ${release.source}/editors/nvim/ftdetect/blood.lua "$out/ftdetect/blood.lua"
-    ln -s ${tree-sitter-blood}/parser "$out/parser/blood.so"
-    ln -s ${tree-sitter-blood}/queries "$out/queries/blood"
+  postPatch = ''
+    rm -rf README.md test
+    mkdir -p parser
+    cp --recursive --no-preserve=mode --update=none ${./runtime}/. .
+    cp --symbolic-link --update=none ${tree-sitter-blood}/parser parser/blood.so
   '';
 
   meta = {
-    description = "Neovim filetype, Tree-sitter highlighting and language server setup for the Blood programming language";
+    description = "Neovim filetype, indentation, Tree-sitter highlighting and language server setup for the Blood programming language";
     homepage = "https://github.com/anomalyco/blood/tree/v${release.version}/editors/nvim";
     license = lib.licenses.mit;
   };
