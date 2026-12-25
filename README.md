@@ -90,6 +90,7 @@ To pin blood-nix, put a commit in place of `main` and give `fetchTarball` its `s
 | `packages.<system>.blood-nvim` | Neovim plugin with filetype detection, Tree-sitter highlighting, and the language server |
 | `packages.<system>.blood-vscode` | VS Code extension `anomalyco.blood`, with syntax highlighting and the language server |
 | `packages.<system>.blood-zed` | Zed extension with a WebAssembly Tree-sitter grammar and the language server |
+| `packages.<system>.blood-ui` | Libraries for programs that use Blood's [`ui`](#native-ui) package |
 | `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
 | `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
 | `legacyPackages.<system>.blood_0_0_22` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
@@ -97,7 +98,7 @@ To pin blood-nix, put a commit in place of `main` and give `fetchTarball` its `s
 | `lib.<system>.buildBloodPackage` | Offline builder for Blood packages, with the compiler the project pins |
 | `lib.<system>.mkDevShell` | Dev shell with the compiler the project pins |
 | `lib.<system>.selectBlood` | The Blood package a project pins |
-| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_22` style attributes |
+| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-ui`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_22` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
 | `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill and editor support |
 | `devShells.<system>.default` | The default Blood release, Git, and LLD, plus Clang on Linux |
@@ -181,6 +182,39 @@ To use the library in a dev shell on Linux, add it there too:
 blood-nix.lib.${system}.mkDevShell {
   src = ./.;
   buildInputs = [pkgs.zlib];
+}
+```
+
+### Native UI
+
+`packages.<system>.blood-ui` has the libraries that Blood's `ui` package needs. Add it to `buildInputs`, here and in `mkDevShell`:
+
+```nix
+blood-nix.lib.${system}.buildBloodPackage {
+  pname = "app";
+  version = "0.1.0";
+  src = ./.;
+  entry = "app.main";
+  extraTestFlags = ["app"];
+  buildInputs = [blood-nix.packages.${system}.blood-ui];
+}
+```
+
+On Linux, it brings wgpu-native, HarfBuzz, FreeType, Fontconfig, Wayland, xkbcommon and XCB. The program finds the Vulkan loader on its own, but the computer it runs on needs a Vulkan driver. On macOS, `ui` uses only Apple's frameworks, so `blood-ui` adds nothing.
+
+Blood can't compile `ui` as a fetched dependency on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)), so keep a copy in your workspace. Take it from the Blood release that builds your project:
+
+```sh
+source=$(nix build --no-link --print-out-paths "git+file://$PWD#default.blood.source")
+mkdir -p pkg
+cp -r --no-preserve=mode "$source"/pkg/{abi,ui,verify} pkg/
+```
+
+Replace `default` with your package attribute if needed. Then list the packages in `workspace.blood`. `extraTestFlags` above limits `blood test` to your own package.
+
+```blood
+Workspace {
+    members: ["app", "pkg/abi", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens", "pkg/verify"]
 }
 ```
 

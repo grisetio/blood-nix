@@ -41,6 +41,7 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/select-blood.nix` | `selectBlood`, which decides the compiler version for a project |
 | `pkgs/lock.nix` | Reads `package.lock` and `toolchain:` during evaluation, and never builds anything to do it |
 | `pkgs/blood-data.nix` | Parser for Blood's data files |
+| `pkgs/blood-ui/` | `blood-ui`. Its copy of `libwgpu_native.so` records where the Vulkan loader is, because a library does not use the search path of the program that loads it. Its setup hook sets `INCLUDE`, which Clang ignores on Linux but Blood adds to its object cache key. Without that, a dev shell would reuse objects built before you added `blood-ui`. |
 | `pkgs/blood-vscode/` | The VS Code extension. `manifest.json` is merged into upstream's `package.json`. |
 | `pkgs/blood-vscode/client/` | Its language client, bundled into one file. After you change `package.json`, run `npm install --package-lock-only` there. |
 | `pkgs/lld.nix` | LLD for builds and dev shells. Its `ld.lld` records where each C library is, which plain LLD does not. |
