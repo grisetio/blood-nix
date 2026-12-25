@@ -1,5 +1,4 @@
 {
-  "description": "Blood language support: syntax highlighting and the blood lsp language server",
   "main": "./dist/extension.js",
   "activationEvents": ["onLanguage:blood"],
   "capabilities": {

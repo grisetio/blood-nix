@@ -5,6 +5,7 @@ const childProcess = require("node:child_process");
 const fs = require("node:fs");
 const Module = require("node:module");
 const path = require("node:path");
+const { PassThrough } = require("node:stream");
 const test = require("node:test");
 const { setTimeout: sleep } = require("node:timers/promises");
 const { fileURLToPath, pathToFileURL } = require("node:url");
@@ -14,7 +15,40 @@ const manifest = JSON.parse(fs.readFileSync(path.join(extension, "package.json")
 const main = path.join(extension, manifest.main);
 const properties = manifest.contributes.configuration.properties;
 const minimumVersion = manifest.engines.vscode.replace("^", "");
-const FEATURES = ["Definition", "DocumentSymbol", "FoldingRange", "Hover", "WorkspaceSymbol"];
+
+const BASELINE = {
+  Definition: (provider, { document, call, token }) => provider.provideDefinition(document, call, token),
+  DocumentSymbol: (provider, { document, token }) => provider.provideDocumentSymbols(document, token),
+  FoldingRange: (provider, { document, token }) => provider.provideFoldingRanges(document, {}, token),
+  Hover: (provider, { document, call, token }) => provider.provideHover(document, call, token),
+  WorkspaceSymbol: (provider, { token }) => provider.provideWorkspaceSymbols("greeting", token),
+};
+const ADDITIONS = {
+  CallHierarchy: { callHierarchyProvider: true },
+  CodeActions: { codeActionProvider: { codeActionKinds: ["quickfix", "source.organizeImports", "blood.custom"] } },
+  CodeLens: { codeLensProvider: {} },
+  Color: { colorProvider: true },
+  CompletionItem: { completionProvider: { triggerCharacters: ["."] } },
+  Declaration: { declarationProvider: true },
+  DocumentFormattingEdit: { documentFormattingProvider: true },
+  DocumentHighlight: { documentHighlightProvider: true },
+  DocumentLink: { documentLinkProvider: {} },
+  DocumentRangeFormattingEdit: { documentRangeFormattingProvider: true },
+  DocumentSemanticTokens: { semanticTokensProvider: { legend: { tokenTypes: [], tokenModifiers: [] }, full: true } },
+  Implementation: { implementationProvider: true },
+  InlayHints: { inlayHintProvider: true },
+  InlineCompletionItem: { inlineCompletionProvider: true },
+  InlineValues: { inlineValueProvider: true },
+  LinkedEditingRange: { linkedEditingRangeProvider: true },
+  OnTypeFormattingEdit: { documentOnTypeFormattingProvider: { firstTriggerCharacter: "}" } },
+  Reference: { referencesProvider: true },
+  Rename: { renameProvider: { prepareProvider: true } },
+  SelectionRange: { selectionRangeProvider: true },
+  SignatureHelp: { signatureHelpProvider: { triggerCharacters: ["("] } },
+  TextDocumentContent: { workspace: { textDocumentContent: { schemes: ["blood"] } } },
+  TypeDefinition: { typeDefinitionProvider: true },
+  TypeHierarchy: { typeHierarchyProvider: true },
+};
 
 const realLoad = Module._load;
 const editors = [];
@@ -38,6 +72,15 @@ class Uri {
   }
   toString() {
     return this.url.href;
+  }
+}
+
+class Disposable {
+  constructor(dispose) {
+    this.dispose = dispose;
+  }
+  static from(...disposables) {
+    return new Disposable(() => disposables.forEach((item) => item.dispose()));
   }
 }
 
@@ -67,20 +110,35 @@ class DocumentSymbol {
   }
 }
 
-const EXTENDED_CLASSES = [
-  "CallHierarchyItem",
-  "CancellationError",
-  "CodeAction",
-  "CodeLens",
-  "CompletionItem",
-  "Diagnostic",
-  "DocumentLink",
-  "InlayHint",
-  "Position",
-  "Range",
-  "SymbolInformation",
-  "TypeHierarchyItem",
-];
+class CodeActionKind {
+  static Empty = new CodeActionKind("");
+  static QuickFix = CodeActionKind.Empty.append("quickfix");
+  static Refactor = CodeActionKind.Empty.append("refactor");
+  static RefactorExtract = CodeActionKind.Refactor.append("extract");
+  static RefactorInline = CodeActionKind.Refactor.append("inline");
+  static RefactorMove = CodeActionKind.Refactor.append("move");
+  static RefactorRewrite = CodeActionKind.Refactor.append("rewrite");
+  static Source = CodeActionKind.Empty.append("source");
+  static SourceOrganizeImports = CodeActionKind.Source.append("organizeImports");
+  static Notebook = CodeActionKind.Empty.append("notebook");
+  constructor(value = "") {
+    this.value = value;
+  }
+  append(parts) {
+    return new CodeActionKind(this.value ? `${this.value}.${parts}` : parts);
+  }
+}
+
+function withFallback(api, pattern, create) {
+  return new Proxy(api, {
+    get(target, name) {
+      if (!(name in target) && pattern.test(String(name))) {
+        target[name] = create(name);
+      }
+      return target[name];
+    },
+  });
+}
 
 function outputChannel(logs) {
   let disposed = false;
@@ -103,8 +161,7 @@ function outputChannel(logs) {
   };
 }
 
-function messages(stream) {
-  const received = [];
+function onMessage(stream, listener) {
   let buffer = Buffer.alloc(0);
   stream.on("data", (chunk) => {
     buffer = Buffer.concat([buffer, chunk]);
@@ -113,14 +170,32 @@ function messages(stream) {
       if (buffer.length < end) {
         return;
       }
-      received.push(JSON.parse(buffer.subarray(body, end)));
+      listener(JSON.parse(buffer.subarray(body, end)));
       buffer = buffer.subarray(end);
     }
   });
-  return received;
 }
 
-function load({ settings = {}, trusted = true } = {}) {
+function withCapabilities(stream, capabilities) {
+  const changed = new PassThrough();
+  onMessage(stream, (message) => {
+    if (message.result?.capabilities) {
+      const mergedWorkspace = capabilities.workspace
+        ? { ...message.result.capabilities.workspace, ...capabilities.workspace }
+        : undefined;
+      Object.assign(message.result.capabilities, capabilities);
+      if (mergedWorkspace) {
+        message.result.capabilities.workspace = mergedWorkspace;
+      }
+    }
+    const body = JSON.stringify(message);
+    changed.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+  });
+  stream.on("end", () => changed.end());
+  return changed;
+}
+
+function load({ settings = {}, trusted = true, capabilities } = {}) {
   const uri = Uri.file(path.join(project, "main.blood"));
   const document = {
     uri,
@@ -136,21 +211,22 @@ function load({ settings = {}, trusted = true } = {}) {
     match: (selector, { languageId, uri: { scheme } }) =>
       [selector].flat().some((filter) => filter.language === languageId && filter.scheme === scheme) ? 10 : 0,
   };
-  for (const feature of FEATURES) {
-    languages[`register${feature}Provider`] = (...registration) => {
+  const register =
+    (name) =>
+    (...registration) => {
+      const feature = name.slice("register".length, -"Provider".length);
       editor.providers[feature] = registration.find((value) => !Array.isArray(value));
       return disposable();
     };
-  }
 
   const notify = async () => undefined;
-  const vscode = {
-    ...Object.fromEntries(EXTENDED_CLASSES.map((name) => [name, class {}])),
+  const api = {
     CancellationTokenSource,
+    CodeActionKind,
+    Disposable,
     DocumentSymbol,
     EventEmitter,
     Uri,
-    CodeActionKind: {},
     LogLevel: { Trace: 1, Info: 3 },
     version: minimumVersion,
     env: { appName: "check", language: "en" },
@@ -160,8 +236,6 @@ function load({ settings = {}, trusted = true } = {}) {
       activeTextEditor: undefined,
       visibleTextEditors: [],
       tabGroups: { all: [], onDidChangeTabs: event },
-      onDidChangeActiveTextEditor: event,
-      onDidChangeVisibleTextEditors: event,
       createOutputChannel: () => outputChannel(editor.logs),
       showErrorMessage(message) {
         editor.errors.push(message);
@@ -176,6 +250,10 @@ function load({ settings = {}, trusted = true } = {}) {
       workspaceFolders: [{ uri: Uri.file(project), name: "app", index: 0 }],
       textDocuments: [document],
       notebookDocuments: [],
+      registerTextDocumentContentProvider: (_scheme, provider) => {
+        editor.providers.TextDocumentContent = provider;
+        return disposable();
+      },
       getConfiguration: (section) => ({
         get(key, fallback) {
           const name = `${section}.${key}`;
@@ -184,23 +262,28 @@ function load({ settings = {}, trusted = true } = {}) {
       }),
     },
   };
-  for (const name of [
-    "onDidChangeConfiguration",
-    "onDidChangeTextDocument",
-    "onDidChangeWorkspaceFolders",
-    "onDidCloseTextDocument",
-    "onDidOpenTextDocument",
-    "onDidSaveTextDocument",
-    "onWillSaveTextDocument",
-  ]) {
-    vscode.workspace[name] = event;
-  }
+  const vscode = withFallback(
+    {
+      ...api,
+      __esModule: true,
+      languages: withFallback(languages, /^register\w+Provider$/, register),
+      window: withFallback(api.window, /^on(Did|Will)/, () => event),
+      workspace: withFallback(api.workspace, /^on(Did|Will)/, () => event),
+    },
+    /^[A-Z]/,
+    () => class {},
+  );
 
   const spawn = (command, args, options) => {
     assert(!editor.closed, "started a server after its test ended");
     const child = childProcess.spawn(command, args, options);
     const exited = new Promise((resolve) => child.once("exit", resolve));
-    editor.servers.push({ command, args, child, exited, received: messages(child.stdout) });
+    const received = [];
+    onMessage(child.stdout, (message) => received.push(message));
+    editor.servers.push({ command, args, child, exited, received });
+    if (capabilities) {
+      child.stdout = withCapabilities(child.stdout, capabilities);
+    }
     return child;
   };
   const modules = { vscode, child_process: { ...childProcess, spawn } };
@@ -221,12 +304,20 @@ test.afterEach(() => {
   }
 });
 
-async function assertAnswers(editor) {
-  assert.deepEqual(Object.keys(editor.providers).sort(), FEATURES);
-  const token = new CancellationTokenSource().token;
-  const symbols = await editor.providers.DocumentSymbol.provideDocumentSymbols(editor.document, token);
+async function assertAnswers({ document, errors, providers }) {
+  assert.deepEqual(errors, []);
+  const lines = document.getText().split("\n");
+  const line = lines.findIndex((text) => text.includes('greeting("app")'));
+  const call = { line, character: lines[line].indexOf("greeting") };
+  const { token } = new CancellationTokenSource();
+  const answers = {};
+  for (const [feature, ask] of Object.entries(BASELINE)) {
+    assert(feature in providers, `blood lsp does not offer ${feature}`);
+    answers[feature] = [(await ask(providers[feature], { document, call, token })) ?? []].flat();
+    assert(answers[feature].length > 0, `blood lsp does not answer ${feature}`);
+  }
   assert.deepEqual(
-    symbols.map((symbol) => symbol.name),
+    answers.DocumentSymbol.map((symbol) => symbol.name),
     ["greeting", "main"],
   );
 }
@@ -249,6 +340,30 @@ check("runs blood lsp from PATH by default", async () => {
   await assertStops(editor);
   assert.equal(editor.servers.length, 1);
 });
+
+check("accepts features that blood lsp adds", async () => {
+  const withoutProviders = {
+    diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false },
+    executeCommandProvider: { commands: ["blood.example"] },
+  };
+  const editor = load({ capabilities: Object.assign(withoutProviders, ...Object.values(ADDITIONS)) });
+  await editor.activate();
+  await assertAnswers(editor);
+  for (const feature of Object.keys(ADDITIONS)) {
+    assert(feature in editor.providers, `the client does not register ${feature}`);
+  }
+  await assertStops(editor);
+});
+
+for (const feature of Object.keys(BASELINE)) {
+  check(`notices when blood lsp drops ${feature}`, async () => {
+    const capability = `${feature[0].toLowerCase()}${feature.slice(1)}Provider`;
+    const editor = load({ capabilities: { [capability]: undefined } });
+    await editor.activate();
+    await assert.rejects(assertAnswers(editor), { message: `blood lsp does not offer ${feature}` });
+    await assertStops(editor);
+  });
+}
 
 check("starts nothing when disabled", async () => {
   const editor = load({ settings: { "blood.lsp.enable": false } });
@@ -325,7 +440,7 @@ check("restarts a server that crashes", async ({ signal }) => {
   await assertAnswers(editor);
   editor.providers = {};
   editor.servers[0].child.kill("SIGKILL");
-  while (Object.keys(editor.providers).length < FEATURES.length) {
+  while (!Object.keys(BASELINE).every((feature) => feature in editor.providers)) {
     await sleep(20, undefined, { signal });
   }
   await assertAnswers(editor);
@@ -341,4 +456,3 @@ check("waits for workspace trust", async () => {
   await assertAnswers(editor);
   await assertStops(editor);
 });
-

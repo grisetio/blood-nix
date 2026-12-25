@@ -4,6 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- `blood-nvim` has all of upstream's Neovim files. It now indents Blood code, `gq` wraps `//` and `///` comments, and it has Tree-sitter queries for folds.
+- The README of `blood-vscode` includes upstream's guide to debugging with breakpoints and CodeLLDB.
+
+### Changed
+
+- `blood-nvim` uses upstream's filetype settings, which leave `tabstop` alone. It used to set `tabstop` to 4.
+
+### Fixed
+
+- `blood-nvim` no longer includes `indents.scm`, `brackets.scm` and `outline.scm`, which are for Zed.
+
 ## 0.4.0 - 2026-12-25
 
 ### Added
