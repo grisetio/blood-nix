@@ -102,12 +102,12 @@ There is no binary cache to add or trust. On Linux, Nix patches the released com
 | `packages.<system>.blood-ui` | Libraries for programs that use Blood's [`ui`](#native-ui) package |
 | `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
 | `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
-| `legacyPackages.<system>.blood_0_0_23` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
-| `legacyPackages.<system>.bloodReleases` | The same packages by version, such as `bloodReleases."0.0.23"` |
+| `legacyPackages.<system>.blood_0_0_24` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
+| `legacyPackages.<system>.bloodReleases` | The same packages by version, such as `bloodReleases."0.0.24"` |
 | `lib.<system>.buildBloodPackage` | Offline builder for Blood packages, with the compiler the project pins |
 | `lib.<system>.mkDevShell` | Dev shell with the compiler the project pins |
 | `lib.<system>.selectBlood` | The Blood package a project pins |
-| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-ui`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_23` style attributes |
+| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-ui`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_24` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
 | `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill and editor support |
 | `devShells.<system>.default` | The default Blood release, Git, and LLD, plus Clang on Linux |
@@ -218,14 +218,14 @@ Blood can't compile `ui` as a fetched dependency on Linux yet ([anomalyco/blood#
 ```sh
 source=$(nix build --no-link --print-out-paths "git+file://$PWD#default.blood.source")
 mkdir -p pkg
-cp -r --no-preserve=mode "$source"/pkg/{abi,ui,verify} pkg/
+cp -r --no-preserve=mode "$source"/pkg/{abi,color,gpu,motion,ui,verify} pkg/
 ```
 
 Replace `default` with your package attribute if needed. Then list the packages in `workspace.blood`. `extraTestFlags` above limits `blood test` to your own package.
 
 ```blood
 Workspace {
-    members: ["app", "pkg/abi", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens", "pkg/verify"]
+    members: ["app", "pkg/abi", "pkg/color", "pkg/gpu", "pkg/motion", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens", "pkg/verify"]
 }
 ```
 
@@ -293,20 +293,20 @@ Repeat this when `package.lock` changes, or when Nix reports a hash mismatch aft
 `blood` is the default release. Every attested release stays available from `v0.0.19` on:
 
 ```sh
-nix run github:grisetio/blood-nix#blood_0_0_23 -- --version
+nix run github:grisetio/blood-nix#blood_0_0_24 -- --version
 ```
 
 A project that pins a release [gets it automatically](#compiler-version). Each release is also a full package with its own `skill` and a `buildBloodPackage` that ignores the project's pin, and the modules accept it as `package`:
 
 ```nix
-blood-nix.legacyPackages.${system}.blood_0_0_23.buildBloodPackage {
+blood-nix.legacyPackages.${system}.blood_0_0_24.buildBloodPackage {
   pname = "app";
   version = "0.1.0";
   src = ./.;
 }
 ```
 
-To choose by version string, use `blood-nix.legacyPackages.${system}.bloodReleases."0.0.23"`.
+To choose by version string, use `blood-nix.legacyPackages.${system}.bloodReleases."0.0.24"`.
 
 ## Install with a module
 
@@ -436,8 +436,8 @@ An automated workflow checks for new releases every six hours, opens a pull requ
 
 ```sh
 just bump
-just bump 0.0.23
-just bump --no-default 0.0.23
+just bump 0.0.24
+just bump --no-default 0.0.24
 ```
 
 The first two also make the release the default and keep the version examples in `README.md` in sync. All of them need a signed-in [GitHub CLI](https://cli.github.com).

@@ -1,7 +1,9 @@
 {
+  lib,
   blood,
   blood-skill,
   blood-skill-nix,
+  python3,
   runCommand,
 }:
 runCommand "blood-skill-check" {} ''
@@ -22,6 +24,11 @@ runCommand "blood-skill-check" {} ''
   grep -Fq 'nix develop -c blood' ${blood-skill-nix}/SKILL.md
   grep -Fxq '## Build a Blood package' ${blood-skill-nix}/references/nix.md
   grep -Fxq '## How the wrapper behaves' ${blood-skill-nix}/references/nix.md
+  ${python3}/bin/python3 -I -B ${./ui_workspace.py} check-readme \
+    --blood ${lib.getExe blood} \
+    --source ${blood.source} \
+    --readme ${blood-skill-nix}/references/nix.md \
+    ui verify
   if grep -Eq 'install\.sh|releases/download|\.local/blood' ${blood-skill-nix}/SKILL.md; then
     echo "the managed skill still describes the upstream installer" >&2
     exit 1

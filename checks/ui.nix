@@ -16,9 +16,11 @@
   inherit (stdenv.hostPlatform) isLinux;
 
   vendoredUi = runCommand "blood-vendored-ui" {} ''
-    mkdir -p "$out/pkg"
-    cp ${./fixtures/ui/workspace.blood} "$out/workspace.blood"
-    cp -r ${blood.source}/pkg/abi ${blood.source}/pkg/ui "$out/pkg/"
+    ${python3}/bin/python3 -I -B ${./ui_workspace.py} stage \
+      --blood ${lib.getExe blood} \
+      --source ${blood.source} \
+      --out "$out" \
+      ui.examples
   '';
 
   buildSmoke = args:
