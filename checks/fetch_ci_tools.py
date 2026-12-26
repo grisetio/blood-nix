@@ -4,11 +4,13 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import hashlib
+import http.client
 import io
 from pathlib import Path
 import sys
 import tarfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -79,7 +81,7 @@ def download(url: str) -> bytes:
         try:
             with urllib.request.urlopen(url, timeout=30) as response:
                 return response.read()
-        except OSError as error:
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as error:
             if attempt == ATTEMPTS:
                 raise FetchError(f"{url}: {error}") from error
             time.sleep(attempt)

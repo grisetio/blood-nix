@@ -19,11 +19,11 @@
 in
   lib.mapAttrs recipe {
     actionlint = "actionlint";
-    bump-tests = "test --verbose";
     deadnix = "deadnix";
     fmt = "fmt-check";
     no-comments = "no-comments";
     shellcheck = "shellcheck";
+    unit-tests = "test --verbose";
   }
   // {
     blood-packaging = blood.tests.packaging;
