@@ -218,14 +218,14 @@ Blood can't compile `ui` as a fetched dependency on Linux yet ([anomalyco/blood#
 ```sh
 source=$(nix build --no-link --print-out-paths "git+file://$PWD#default.blood.source")
 mkdir -p pkg
-cp -r --no-preserve=mode "$source"/pkg/{abi,ui,verify} pkg/
+cp -r --no-preserve=mode "$source"/pkg/{abi,color,gpu,motion,ui,verify} pkg/
 ```
 
 Replace `default` with your package attribute if needed. Then list the packages in `workspace.blood`. `extraTestFlags` above limits `blood test` to your own package.
 
 ```blood
 Workspace {
-    members: ["app", "pkg/abi", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens", "pkg/verify"]
+    members: ["app", "pkg/abi", "pkg/color", "pkg/gpu", "pkg/motion", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens", "pkg/verify"]
 }
 ```
 
