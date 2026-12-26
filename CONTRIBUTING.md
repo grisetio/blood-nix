@@ -48,14 +48,20 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/blood-nvim/` | The Neovim plugin. It is upstream's `editors/nvim` plus the files in `runtime/`. If both have a file, upstream's is used. |
 | `pkgs/blood-vscode/` | The VS Code extension. `manifest.json` adds keys to upstream's `package.json`, and the build fails if upstream defines one of them. `language-server.md` replaces `## Install` in upstream's README. |
 | `pkgs/blood-vscode/client/` | Its language client, bundled into one file. After you change `package.json`, run `npm install --package-lock-only` there. |
+| `pkgs/blood-zed/` | The Zed extension, with upstream's language files and a WebAssembly build of the grammar |
+| `pkgs/blood-zed/adapter/` | Its language server adapter in Rust. After you change the dependencies in `Cargo.toml`, run `cargo update --workspace` there and commit `Cargo.lock`, because the build runs Cargo with `--frozen`. |
+| `pkgs/blood-skill/` | The agent skill. `compose_skill.py` replaces upstream's install section with `nix-section.md` and adds two sections of the README as `references/nix.md`. |
+| `pkgs/tree-sitter-blood/` | The Tree-sitter grammar, which the Neovim plugin and the Zed extension also use |
 | `pkgs/lld.nix` | `blood.lld`, the LLD for the compiler, builds, dev shells and modules. Its `ld.lld` records where each C library is, which plain LLD does not. |
 | `modules/` | `system.nix` for NixOS and nix-darwin, and `home-manager.nix` |
+| `templates/` | The `app`, `lib` and `workspace` flake templates |
 | `pkgs/update/bump.py` | `blood-nix-update`, which `just bump` and the update workflow run |
 | `pkgs/update/release.py` | Dates `CHANGELOG.md` and plans the tag for the [Release workflow](#release-blood-nix) |
 | `checks/source.nix`, `checks/verify_source.py` | `tests.source`, which `just verify-source` builds |
 | `checks/source_check_plan.py` | Decides whether the Verify source workflow can rebuild a release on a system |
 | `checks/upstream_diff.py` | Chooses the releases that `just upstream-diff` compares and writes its report |
 | `checks/` | Nix checks, the comment scanner and the lint tools CI downloads |
+| `tests/` | Unit tests for the Python scripts, which `just test` runs |
 
 ## Pin a release
 
@@ -81,7 +87,7 @@ Each entry holds what the updater verified:
 
 `project-selector` compares the compiler that blood-nix chooses with the one that Blood itself would run for the same manifest.
 
-The `releases` check evaluates every release, but it runs only the newest one that is neither the default nor older than `oldestPin`. It also evaluates `tests.source` for every release that pins a seed for the system, and fails if `tests.source` evaluates without one.
+The `releases` check evaluates every release, but it runs only the newest one that is older than the default. It also evaluates `tests.source` for every release that pins a seed for the system, and fails if `tests.source` evaluates without one.
 
 When a new default release reaches `main`, the Upstream changes workflow compares it with the default it replaced. It opens an issue only if one of these changed:
 

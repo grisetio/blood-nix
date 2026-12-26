@@ -1,7 +1,9 @@
 {
   pkgs ? import <nixpkgs> {},
-}:
-import ./pkgs {
-  inherit pkgs;
-  inherit (pkgs) lib;
-}
+}: let
+  packages = import ./pkgs {
+    inherit pkgs;
+    inherit (pkgs) lib;
+  };
+in
+  packages // packages.bloodByAttribute

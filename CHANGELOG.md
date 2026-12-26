@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- `lib.getExe` returns `bin/<name>.exe` for a Windows program from `buildBloodPackage`. It used to leave out `.exe`.
+- `default.nix` has the `blood_0_0_23` style attributes, like the overlay. They used to be only in its `bloodByAttribute`.
+- An overlay that defines `release`, `version` or `pins` no longer breaks `blood-nvim`, `blood-ui`, `blood-vscode`, `blood-zed` or `tree-sitter-blood`.
+
 ## 0.4.1 - 2026-12-25
 
 ### Added
