@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-26
+
+### Changed
+
+- The default release is Blood `v0.0.24`. It raises Blood's security floor from `v0.0.23` to `v0.0.24`, so a project that pins an older release must upgrade or set `allowOldToolchain = true`.
+
 ### Fixed
 
 - `lib.getExe` returns `bin/<name>.exe` for a Windows program from `buildBloodPackage`. It used to leave out `.exe`.
