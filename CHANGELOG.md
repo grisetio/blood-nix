@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-27
+
+### Changed
+
+- The default release is Blood `v0.0.25`.
+
 ## 0.5.0 - 2026-12-26
 
 ### Changed
