@@ -39,6 +39,23 @@ README_VERSION_MENTION = re.compile(
     r"(?<![0-9A-Za-z._-])v?(" + bump.VERSION.pattern + r")(?![0-9A-Za-z-]|(?:\.[0-9A-Za-z]))",
     re.ASCII,
 )
+SHIELDS_URL = re.compile(r"""[^\s"'()<>]*shields\.io[^\s"'()<>]*""", re.IGNORECASE)
+STATIC_BADGE_SEGMENT = r"(?:[^/?-]|--)+"
+STATIC_BADGE_URL = re.compile(
+    rf"https://img\.shields\.io/badge/{STATIC_BADGE_SEGMENT}-{STATIC_BADGE_SEGMENT}-[0-9a-z]+\?style=flat&labelColor=090909"
+)
+WORKFLOW_BADGES = tuple(
+    f"https://github.com/grisetio/blood-nix/actions/workflows/{workflow}/badge.svg?branch=main"
+    for workflow in ("ci.yml", "verify-source.yml")
+)
+
+
+def release_badge(message: str) -> str:
+    return f"https://img.shields.io/badge/blood-v{message}-dc1f3a?style=flat&labelColor=090909"
+
+
+def non_static_badges(text: str) -> list[str]:
+    return [url for url in SHIELDS_URL.findall(text) if not STATIC_BADGE_URL.fullmatch(url)]
 
 
 def readme_versions(text: str) -> set[str]:
@@ -564,18 +581,30 @@ class CommandTest(unittest.TestCase):
     def test_updates_readme_versions_when_promoting_default(self) -> None:
         readme = self.root / "README.md"
         readme.write_text(
-            'from `v0.0.19` on\nblood_1_2_2\nbloodReleases."1.2.2"\njust bump 1.2.2\njust bump --no-default 1.2.2\n',
+            'from `v0.0.19` on\nblood_1_2_2\nbloodReleases."1.2.2"\njust bump 1.2.2\njust bump --no-default 1.2.2\n'
+            f"{release_badge('1.2.2')}\n",
             encoding="utf-8",
         )
         self.assertEqual(self.run_command()[0], 0)
         self.assertEqual(
             readme.read_text(encoding="utf-8"),
-            'from `v1.2.2` on\nblood_1_2_3\nbloodReleases."1.2.3"\njust bump 1.2.3\njust bump --no-default 1.2.3\n',
+            'from `v1.2.2` on\nblood_1_2_3\nbloodReleases."1.2.3"\njust bump 1.2.3\njust bump --no-default 1.2.3\n'
+            f"{release_badge('1.2.3')}\n",
         )
+
+    def test_readme_badge_follows_a_prerelease_default_and_the_release_after_it(self) -> None:
+        pins = {"default": "1.2.3-rc.1", "oldestPin": "1.1.0", "releases": {"1.2.3-rc.1": OLD_RELEASE}}
+        self.pin.write_text(bump.render(pins), encoding="utf-8")
+        readme = self.root / "README.md"
+        readme.write_text(f"{release_badge('1.2.2')}\n", encoding="utf-8")
+        self.assertEqual(self.run_command("--no-default", VERSION)[0], 0)
+        self.assertEqual(readme.read_text(encoding="utf-8"), f"{release_badge('1.2.3--rc.1')}\n")
+        self.assertEqual(self.run_command(VERSION)[0], 0)
+        self.assertEqual(readme.read_text(encoding="utf-8"), f"{release_badge('1.2.3')}\n")
 
     def test_leaves_readme_alone_when_no_default_keeps_default_and_earliest(self) -> None:
         readme = self.root / "README.md"
-        synced = 'from `v1.2.2` on\nblood_1_2_2\nbloodReleases."1.2.2"\njust bump 1.2.2\n'
+        synced = f'from `v1.2.2` on\nblood_1_2_2\nbloodReleases."1.2.2"\njust bump 1.2.2\n{release_badge("1.2.2")}\n'
         readme.write_text(synced, encoding="utf-8")
         before = readme.stat().st_mtime_ns
         self.assertEqual(self.run_command("--no-default", VERSION)[0], 0)
@@ -585,12 +614,17 @@ class CommandTest(unittest.TestCase):
     def test_repairs_drifted_readme_even_when_pin_is_already_current(self) -> None:
         self.assertEqual(self.run_command()[0], 0)
         readme = self.root / "README.md"
-        readme.write_text('from `v1.2.2` on\nblood_1_2_2\nbloodReleases."1.2.2"\njust bump 1.2.2\n', encoding="utf-8")
-        self.assertEqual(self.run_command()[0], 0)
-        self.assertEqual(
-            readme.read_text(encoding="utf-8"),
-            'from `v1.2.2` on\nblood_1_2_3\nbloodReleases."1.2.3"\njust bump 1.2.3\n',
-        )
+        for drifted in ("1.2.2", "1.2.2--rc.1", "1.2.2-rc.1"):
+            with self.subTest(drifted):
+                readme.write_text(
+                    f'from `v1.2.2` on\nblood_1_2_2\nbloodReleases."1.2.2"\njust bump 1.2.2\n{release_badge(drifted)}\n',
+                    encoding="utf-8",
+                )
+                self.assertEqual(self.run_command()[0], 0)
+                self.assertEqual(
+                    readme.read_text(encoding="utf-8"),
+                    f'from `v1.2.2` on\nblood_1_2_3\nbloodReleases."1.2.3"\njust bump 1.2.3\n{release_badge("1.2.3")}\n',
+                )
 
 
 class RepositoryPinTest(unittest.TestCase):
@@ -652,12 +686,12 @@ class RepositoryPinTest(unittest.TestCase):
             bump.README_RELEASE_KEY,
             bump.README_BUMP_COMMAND,
             bump.README_EARLIEST_RELEASE,
+            bump.README_RELEASE_BADGE,
         ):
             with self.subTest(pattern=pattern.pattern):
                 self.assertRegex(readme, pattern)
         self.assertEqual(readme, bump.sync_readme(readme, default, earliest))
-        self.assertIn("raw.githubusercontent.com%2Fgrisetio%2Fblood-nix%2Fmain%2Fpkgs%2Freleases.json", readme)
-        self.assertIn("query=%24.default", readme)
+        self.assertIn(f'src="{release_badge(bump.badge_version(default))}"', readme)
         self.assertFalse((root / "assets/blood-nix.gif").exists())
         self.assertNotIn('src="assets/', readme)
         for asset in ("blood-nix.gif", "blood-nix-wordmark-dark.svg", "blood-nix-wordmark-light.svg"):
@@ -669,6 +703,51 @@ class RepositoryPinTest(unittest.TestCase):
         synced = bump.sync_readme(readme, "99.0.0", "0.0.19")
         self.assertEqual(readme_versions(synced), {"0.0.19", "99.0.0"})
         self.assertEqual(set(bump.README_ATTRIBUTE.findall(synced)), {"blood_99_0_0"})
+        self.assertEqual(bump.README_RELEASE_BADGE.findall(synced), ["99.0.0"])
+
+    def test_readme_badges_are_native_or_static(self) -> None:
+        readme = (SCRIPT.parents[2] / "README.md").read_text(encoding="utf-8")
+        for badge in WORKFLOW_BADGES:
+            with self.subTest(badge):
+                self.assertIn(f'src="{badge}"', readme)
+        self.assertEqual(non_static_badges(readme), [])
+
+    def test_badge_scanner_catches_every_badge_that_is_not_static(self) -> None:
+        static = f'<img src="{release_badge("1.0.0--rc.1")}">'
+        self.assertEqual(non_static_badges(static), [])
+        for url in (
+            "https://img.shields.io/github/actions/workflow/status/grisetio/blood-nix/ci.yml?branch=main&style=flat&labelColor=090909",
+            "https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fexample.com&query=%24.default&style=flat&labelColor=090909",
+            "HTTPS://IMG.SHIELDS.IO/Badge/Dynamic/json?url=https%3A%2F%2Fexample.com&style=flat&labelColor=090909",
+            "https://img.shields.io/endpoint?url=https%3A%2F%2Fexample.com",
+            "https://img.shields.io/github/v/release/anomalyco/blood",
+            "https://img.shields.io/badge/blood-v1.0.0-rc.1-dc1f3a?style=flat&labelColor=090909",
+            "https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=090909",
+        ):
+            for text in (f'{static}<img src="{url}">', f"{static}![badge]({url})"):
+                with self.subTest(text):
+                    self.assertEqual(non_static_badges(text), [url])
+
+    def test_sync_readme_moves_between_releases_and_prereleases(self) -> None:
+        messages = {
+            "0.0.25": "0.0.25",
+            "1.0.0-rc.1": "1.0.0--rc.1",
+            "1.0.0-rc.12": "1.0.0--rc.12",
+            "1.0.0-beta": "1.0.0--beta",
+            "1.0.0": "1.0.0",
+        }
+
+        def readme(version: str) -> str:
+            return (
+                f'from `v0.0.19` on\nbloodReleases."{version}"\njust bump {version}\n'
+                f'<img src="{release_badge(messages[version])}" alt="Pinned Blood release">\n'
+                '<img src="https://img.shields.io/badge/license-MIT-30363d?style=flat&labelColor=090909">\n'
+            )
+
+        for before in messages:
+            for after in messages:
+                with self.subTest(before=before, after=after):
+                    self.assertEqual(bump.sync_readme(readme(before), after, "0.0.19"), readme(after))
 
     def test_readme_version_scanner_catches_v_prefixes_and_handles_prereleases(self) -> None:
         self.assertEqual(readme_versions('Try Blood v0.0.21.\nversion = "0.1.0";\n'), {"0.0.21"})

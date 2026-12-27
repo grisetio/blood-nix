@@ -35,6 +35,7 @@ README_ATTRIBUTE = re.compile(r"\bblood_\d+_\d+_\d+(?:_[0-9A-Za-z_]+)?\b", re.AS
 README_RELEASE_KEY = re.compile(r'(?<=bloodReleases\.")' + VERSION.pattern + r'(?=")', re.ASCII)
 README_BUMP_COMMAND = re.compile(r"(just bump(?: --no-default)? )" + VERSION.pattern + r"\b", re.ASCII)
 README_EARLIEST_RELEASE = re.compile(r"(from `v)" + VERSION.pattern + r"(` on)", re.ASCII)
+README_RELEASE_BADGE = re.compile(r"(?<=img\.shields\.io/badge/blood-v)[0-9A-Za-z.-]+(?=-[0-9A-Za-z]+\?)", re.ASCII)
 COMMIT = re.compile(r"[0-9a-f]{40}", re.ASCII)
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}", re.ASCII)
 OLDEST_CHECKOUT_PIN = re.compile(r'^(?:pub |priv )?const OLDEST_CHECKOUT_PIN: str = "([^"]*)"$', re.MULTILINE)
@@ -380,10 +381,15 @@ def attribute_name(version: str) -> str:
     return "blood_" + version.replace(".", "_").replace("-", "_")
 
 
+def badge_version(version: str) -> str:
+    return version.replace("-", "--")
+
+
 def sync_readme(text: str, default: str, earliest: str) -> str:
     synced = README_ATTRIBUTE.sub(attribute_name(default), text)
     synced = README_RELEASE_KEY.sub(default, synced)
     synced = README_BUMP_COMMAND.sub(rf"\g<1>{default}", synced)
+    synced = README_RELEASE_BADGE.sub(badge_version(default), synced)
     return README_EARLIEST_RELEASE.sub(rf"\g<1>{earliest}\g<2>", synced)
 
 
