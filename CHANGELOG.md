@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-28
+
+### Changed
+
+- The default release is Blood `v0.0.26`. It raises Blood's security floor from `v0.0.24` to `v0.0.26`, so a project that pins an older release must upgrade or set `allowOldToolchain = true`.
+
 ## 0.6.0 - 2026-12-27
 
 ### Changed
