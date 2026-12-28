@@ -1,6 +1,6 @@
 {
-  "default": "0.0.25",
-  "oldestPin": "0.0.24",
+  "default": "0.0.26",
+  "oldestPin": "0.0.26",
   "releases": {
     "0.0.19": {
       "commit": "2d107f137191b2c89b36998034017627a48fbf34",
@@ -185,6 +185,33 @@
           "aarch64-darwin": "sha256-8hGHioWeLCMKlSCSoQsHl5eDr8GNaKsyH06pJ8PjQ1U=",
           "x86_64-linux": "sha256-Irx7SJZgffwNadq5HbVEFrlDZ7gWRud9EgVPaChm7Jo=",
           "aarch64-linux": "sha256-2RYk4ArHVg0hOxe24ORL0UdxCXGhWk+9aYW/bvtQbX4="
+        }
+      }
+    },
+    "0.0.26": {
+      "commit": "5e39bf1df33b6f948a10ad29dc8060682bf0233d",
+      "commitObject": "dHJlZSBkODQ5YTRkMzhlZjBkMzNlYmMzZDMyOGU4NDhlZjYyYTM3MjY1Nzk0CnBhcmVudCAzYTEwNjA3ODkyYzIzYjk4NThjNDg3ZjE4MmY5NWUxYjUyZDQ3OTc4CmF1dGhvciBLaXQgTGFuZ3RvbiA8NzU4NzI0NStraXRsYW5ndG9uQHVzZXJzLm5vcmVwbHkuZ2l0aHViLmNvbT4gMTc5ODQ3Nzk4MSAtMDgwMApjb21taXR0ZXIgS2l0IExhbmd0b24gPDc1ODcyNDUra2l0bGFuZ3RvbkB1c2Vycy5ub3JlcGx5LmdpdGh1Yi5jb20+IDE3OTg0Nzc5ODEgLTA4MDAKCmZpeChzaXRlKTogcmVzdG9yZSBibG9vZC1sYW5nLm9yZyBwYXJpdHkgYW5kIGJ1bXAgYmxvb2Qtd2ViIHBpbgoKUmVzdG9yZSB0aGUgMTUgZXhoaWJpdCwgbW90aW9uLCBhdWRpbywgY2hhbmdlbG9nLCBhbmQgUmVxdWllbSBwYXJpdHkKZml4ZXMgcGx1cyBzaW5nbGUtbGluZSBpbmNyZW1lbnRhbCBzdGF0dXMgc3dlZXAsIHByZXNlcnZlIHRoZSBsYXN0LWdvb2QKc3RhciBjb3VudCB3aXRoIEhUTUwgcmV2YWxpZGF0aW9uLCBydW4gYXBwIHRlc3RzIGluIHNpdGUvYnVpbGQuc2gsIGFuZApidW1wIEJMT09EX1dFQl9SRVYgdG8gM2YxYjI1OTIzMTRkNTUyOWE0NDU3OGJkNTE1YmM1ZGNjOGYxNjRmMSAoYW5vbWFseWNvL2Jsb29kLXdlYiMxOCkuCg==",
+      "sourceHash": "sha256-HQdj0UvUekbx+k2jWiTTFpbZkV0RNyBfunzKDUxFvcw=",
+      "platforms": {
+        "aarch64-darwin": {
+          "asset": "blood-0.0.26-macos-arm64.tar.gz",
+          "hash": "sha256-0FepiXMal11o2jIqXO5Ua3Lf9aBVOumn3wvzzb4r8Cg="
+        },
+        "x86_64-linux": {
+          "asset": "blood-0.0.26-linux-x86_64.tar.gz",
+          "hash": "sha256-SNhVlUCDERKuNdVpnbmQ7sUXZWbu6OOsKVBf005iweY="
+        },
+        "aarch64-linux": {
+          "asset": "blood-0.0.26-linux-arm64.tar.gz",
+          "hash": "sha256-Xft1E8lRuAaqMsr2wr/t79B+UJVxY0Yk9fJwYq0hmHA="
+        }
+      },
+      "seed": {
+        "version": "0.0.25",
+        "hashes": {
+          "aarch64-darwin": "sha256-1IDxPIBaEagpKX/V3MnLDO9x+8u6yuh3Jd0+2qvb5WY=",
+          "x86_64-linux": "sha256-DF6Qh37aKhdFANvgLzezWwxedxp+YJGbPrQstRf9foQ=",
+          "aarch64-linux": "sha256-aKDdCfQ4buijnEEghX4BX8lK+hgwypg0G7eg+ylLIkk="
         }
       }
     }
