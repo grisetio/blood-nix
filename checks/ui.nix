@@ -79,7 +79,7 @@ in
         grep -F 'built without' without.log
         test ! -e frame.png
 
-        grep -F "'wayland-client.h' file not found" ${missingLibraries}/testBuildFailure.log
+        grep -F 'error: "UI_LINUX_HAS_SHELL=1 requires UI_LINUX_HAS_WAYLAND_PROTO=1"' ${missingLibraries}/testBuildFailure.log
         grep -F 'put blood-ui in buildInputs' ${misplaced}/testBuildFailure.log
       ''}
       touch "$out"
