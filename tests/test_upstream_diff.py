@@ -166,6 +166,32 @@ class UpstreamDiffTest(unittest.TestCase):
             ],
         )
 
+    def test_reports_flags_that_replace_emit(self) -> None:
+        plain = self.previous
+        for group in ("[--emit exe|dylib|ir | --export-rt]", "[--export-rt | --emit exe|dylib|ir]"):
+            with self.subTest(group=group):
+                parser = CLI_PARSER.replace("[--emit exe|dylib|ir]", group)
+                grouped = self.release("1.2.4", {"compiler/drive/cli_parse.blood": parser})
+                self.previous = plain
+                self.assertEqual(self.changes(grouped), ["### Compiler outputs and targets", "- Added `--export-rt`"])
+                self.previous = grouped
+                self.assertEqual(self.changes(plain), ["### Compiler outputs and targets", "- Removed `--export-rt`"])
+
+    def test_reads_every_alternative_to_emit(self) -> None:
+        parser = CLI_PARSER.replace("[--emit exe|dylib|ir]", "[--export-rt | --emit exe|wasm32-wasi | --emit-ir | --check]")
+        self.assertEqual(
+            upstream_diff.build_outputs(self.release("1.2.4", {"compiler/drive/cli_parse.blood": parser})),
+            {
+                "--check",
+                "--emit-ir",
+                "--emit=exe",
+                "--emit=wasm32-wasi",
+                "--export-rt",
+                "--target=macos-arm64",
+                "--target=watchos-sim-arm64",
+            },
+        )
+
     def test_links_the_releases_and_their_diff(self) -> None:
         report = upstream_diff.render_report(self.previous, self.release("1.2.4", {"editors/helix/languages.toml": "new"}))
         for link in ("releases/tag/v1.2.3", "releases/tag/v1.2.4", "compare/v1.2.3...v1.2.4"):
@@ -195,6 +221,57 @@ class UpstreamDiffTest(unittest.TestCase):
                 self.assert_unreadable(message, source=source)
         self.assert_unreadable("Release assets .* found nothing", assets=())
         self.assert_unreadable("Archive executables .* found nothing", executables=())
+
+    def test_refuses_an_emit_group_it_cannot_read(self) -> None:
+        for message, groups in (
+            (
+                "cannot read the `--emit` group",
+                (
+                    "[--emit]",
+                    "[--emit ]",
+                    "[--emit=exe|ir]",
+                    "[--emit exe||ir]",
+                    "[--emit |exe]",
+                    "[--emit exe|]",
+                    "[--emit exe ir]",
+                    "[--emit exe|obj[=DIR]]",
+                    "[--emit exe|obj[=DIR] | --export-rt]",
+                    "[--emit | --export-rt]",
+                    "[--export-rt | --emit]",
+                    "[--emit exe|ir|--export-rt]",
+                    "[--emit exe|ir | --export-rt PATH]",
+                    "[--export-rt PATH | --emit exe|ir]",
+                    "[--emit exe|ir | --export-rt=PATH]",
+                    "[--emit exe|ir | --export-rt=]",
+                    "[--emit exe|ir | export-rt]",
+                    "[--emit exe|ir | --]",
+                    "[--emit exe|ir | ]",
+                    "[ | --emit exe|ir]",
+                    "[--emit exe|ir |  | --export-rt]",
+                    "[--emit exe|ir --export-rt]",
+                    "[[--emit exe|ir | --export-rt] | --check]",
+                    "[--check | [--emit exe|ir | --export-rt]]",
+                    "[--foo [--emit exe|ir] --bar]",
+                    "[--emit exe|ir]...",
+                    "[[--emit exe|ir]",
+                    "[--emit exe|ir]]",
+                    "--emit exe|ir",
+                ),
+            ),
+            (
+                "`--emit` .* 2 times",
+                (
+                    "[--emit exe] [--emit ir]",
+                    "[--emit exe | --emit ir]",
+                    "[--emit exe|ir] [--export-rt | --emit obj PATH]",
+                ),
+            ),
+            ("`--emit` .* 0 times", ("", "[--export-rt]", "[--emit-kind exe|ir]", "[--emit-header exe|ir | --export-rt]")),
+        ):
+            for group in groups:
+                with self.subTest(group=group):
+                    parser = CLI_PARSER.replace("[--emit exe|dylib|ir]", group)
+                    self.assert_unreadable(message, source={"compiler/drive/cli_parse.blood": parser})
 
     def test_upstream_names_cannot_leave_their_code_span(self) -> None:
         self.assertEqual(upstream_diff.code_span("a`@team`\n# b"), "`a?@team??# b`")

@@ -16,7 +16,9 @@ TARGET_PROFILES = Path("compiler/codegen/target_profile.blood")
 CONTENT_ADDRESSED_STORE = "std-store"
 TEST_DIRECTORIES = frozenset({"test", "tests"})
 BUILD_HELP = re.compile(r'\bverb:\s*"build",\s*args_help:\s*"([^"]*)"')
-EMIT_KINDS = re.compile(r"\[--emit ([^\s\]]+)\]")
+EMIT_FLAG = re.compile(r"(?<![\w-])--emit(?![\w-])")
+EMIT_GROUP = re.compile(r"\[((?:--\w[\w-]* \| )*)--emit (\w[\w-]*(?:\|\w[\w-]*)*)((?: \| --\w[\w-]*)*)\]")
+BARE_FLAG = re.compile(r"--\w[\w-]*")
 TARGET_NAMES = re.compile(r"\bfn target_names\([^{]*\{(.*?)^\}", re.DOTALL | re.MULTILINE)
 TARGET_NAME = re.compile(r'=>\s*\(\s*"([^"]+)"\s*,\s*"[^"]+"\s*,?\s*\)')
 MANIFEST_TOKEN = re.compile(
@@ -102,10 +104,36 @@ def only_match(pattern: re.Pattern[str], text: str, wanted: str) -> str:
     return matches[0]
 
 
+def standalone_groups(usage: str) -> list[str]:
+    groups: list[str] = []
+    depth = 0
+    start = 0
+    for index, character in enumerate(usage):
+        if character == "[":
+            if depth == 0:
+                start = index
+            depth += 1
+        elif character == "]":
+            depth -= 1
+            if depth < 0:
+                return []
+            if (
+                depth == 0
+                and (start == 0 or usage[start - 1].isspace())
+                and (index + 1 == len(usage) or usage[index + 1].isspace())
+            ):
+                groups.append(usage[start : index + 1])
+    return groups if depth == 0 else []
+
+
 def build_outputs(release: Release) -> set[str]:
     parser = (release.source / CLI_PARSER).read_text(encoding="utf-8")
     usage = only_match(BUILD_HELP, parser, f"the usage of `blood build` in {CLI_PARSER}")
-    kinds = only_match(EMIT_KINDS, usage, "`--emit` in the usage of `blood build`").split("|")
+    only_match(EMIT_FLAG, usage, "`--emit` in the usage of `blood build`")
+    matched = [match for part in standalone_groups(usage) if (match := EMIT_GROUP.fullmatch(part))]
+    if len(matched) != 1:
+        raise UpstreamDiffError(f"cannot read the `--emit` group in the usage of `blood build`: {usage}")
+    before, kinds, after = matched[0].groups()
     profiles = (release.source / TARGET_PROFILES).read_text(encoding="utf-8")
     arms = only_match(TARGET_NAMES, profiles, f"`fn target_names` in {TARGET_PROFILES}")
     targets = TARGET_NAME.findall(arms)
@@ -113,7 +141,11 @@ def build_outputs(release: Release) -> set[str]:
         raise UpstreamDiffError(f"found no targets in {TARGET_PROFILES}")
     if len(targets) != arms.count("=>"):
         raise UpstreamDiffError(f"read {len(targets)} of the {arms.count('=>')} targets in {TARGET_PROFILES}")
-    return {*(f"--emit={kind}" for kind in kinds), *(f"--target={target}" for target in targets)}
+    return {
+        *(f"--emit={kind}" for kind in kinds.split("|")),
+        *BARE_FLAG.findall(before + after),
+        *(f"--target={target}" for target in targets),
+    }
 
 
 SURFACES: dict[str, Callable[[Release], set[str]]] = {

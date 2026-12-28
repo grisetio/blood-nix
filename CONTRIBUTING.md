@@ -95,7 +95,7 @@ When a new default release reaches `main`, the Upstream changes workflow compare
 - The names of the release's assets. `platforms` can't show a new one, because the updater pins a fixed list.
 - Executables in the `x86_64-linux` archive, outside `std-store/`
 - `libs` in each `package.blood` under `pkg/`
-- The `--emit` kinds and `--target` names of `blood build`
+- The `--emit` kinds and `--target` names of `blood build`, and the flags that its usage lists as alternatives to `--emit`
 
 The comparison fails if it can't read one of them, and the workflow then opens the issue with a link to the failed run.
 
