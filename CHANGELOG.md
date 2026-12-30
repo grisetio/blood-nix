@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- `mkDevShell` includes `perf` on Linux so `blood profile --sample`, `--lines`, and `--callers` find it without per-project setup.
+
 ## 0.9.0 - 2026-12-30
 
 ### Changed

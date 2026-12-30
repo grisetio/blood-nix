@@ -3,7 +3,9 @@
   callPackage,
   clang,
   git,
+  linuxPackages,
   mkShellNoCC,
+  perf ? linuxPackages.perf,
   selectBlood,
   stdenvNoCC,
   writeText,
@@ -59,7 +61,7 @@ in
     // {
       packages =
         [compiler (compiler.lld or (callPackage ./lld.nix {})) git]
-        ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [clang]
+        ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [clang perf]
         ++ packages;
       shellHook =
         lib.optionalString (bloodDeps != null) ''

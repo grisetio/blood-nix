@@ -173,6 +173,10 @@
       (lib.elem pkgs.hello pinnedShell.nativeBuildInputs)
       (lib.elem (lib.getDev pkgs.zlib) pinnedShell.buildInputs)
     ];
+    testShellPerf = expect (lib.optional isLinux (pkgs.perf or pkgs.linuxPackages.perf)) (lib.filter (input: lib.getName input == "perf-linux") (mkDevShell {}).nativeBuildInputs);
+    testShellPerfOverride = expect isLinux (lib.elem pkgs.hello (mkDevShell.override {perf = pkgs.hello;} {}).nativeBuildInputs);
+    testShellPerfFromOlderNixpkgs = expect isLinux (lib.elem pkgs.hello (olderNixpkgsMkDevShell {}).nativeBuildInputs);
+    testShellForcesPerfOnlyOnLinux = expect isLinux (isRefused (mkDevShell.override {perf = throw "perf was evaluated";} {}).drvPath);
     testShellSeedsOnlyFetchableLocks = expect [null null null null null null null] (map (args: (shellFor args).bloodDeps) [
       {seedDeps = false;}
       {src = ../templates/app;}
@@ -331,6 +335,8 @@
         src = projects + "/lock-pin";
       }
       // args);
+  olderNixpkgsMkDevShell =
+    lib.callPackageWith (removeAttrs pkgs ["perf"] // {linuxPackages.perf = pkgs.hello;}) ../pkgs/dev-shell.nix {inherit selectBlood;};
   pinnedShell = mkDevShell {
     inherit allowOldToolchain;
     src = projects + "/package-pin";
@@ -349,6 +355,7 @@
       export HOME="$TMPDIR"
       blood --version | grep -F "blood ${pinned} "
       test "$(cat "$BLOOD_NIX_SKILL/.version")" = ${pinned}
+      ${lib.optionalString isLinux "perf --version | grep -F 'perf version '"}
       touch "$out"
     '';
 
