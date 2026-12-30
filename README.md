@@ -110,7 +110,7 @@ There is no binary cache to add or trust. On Linux, Nix patches the released com
 | `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-ui`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_28` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
 | `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill and editor support |
-| `devShells.<system>.default` | The default Blood release, Git, and LLD, plus Clang on Linux |
+| `devShells.<system>.default` | The default Blood release, Git, and LLD, plus Clang and `perf` on Linux |
 | `templates.{app,lib,workspace}` | Starter projects |
 
 </details>
@@ -231,7 +231,7 @@ Workspace {
 
 ### Dev shell
 
-`mkDevShell` gives a project the same compiler as its build, plus Git and LLD, and Clang on Linux:
+`mkDevShell` gives a project the same compiler as its build, plus Git and LLD, and Clang and `perf` on Linux:
 
 ```nix
 devShells.default = blood-nix.lib.${system}.mkDevShell {
@@ -239,6 +239,8 @@ devShells.default = blood-nix.lib.${system}.mkDevShell {
   packages = [pkgs.wasmtime];
 };
 ```
+
+On Linux, `perf` lets `blood profile --sample`, `--lines`, and `--callers` run without per-project setup. Hosts that restrict `kernel.perf_event_paranoid` or hide PMU counters still need host permission to sample.
 
 It takes the same `toolchain`, `lockFile`, `allowOldToolchain` and `blood` arguments as `buildBloodPackage`. Other attributes, such as `buildInputs` and `shellHook`, go to `mkShellNoCC`. In the shell, `BLOOD_NIX_SKILL` is the directory of the agent skill for that compiler.
 
