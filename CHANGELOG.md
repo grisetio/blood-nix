@@ -4,6 +4,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Blood packages expose `libllvm` for Nix's `libLLVM` from the same LLVM toolchain as `blood.cc`.
+
+### Changed
+
+- Native builds compile Blood IR in process with Nix's `libLLVM` from the same LLVM toolchain as `blood.cc`, which adds no extra store paths. On Linux (`x86_64-linux` and `aarch64-linux`), the wrapper points `BLOOD_LIBLLVM` at Nix's `libLLVM.so` and defaults `BLOOD_RELEASE_CC`, `BLOOD_DEV_CC`, and `BLOOD_TEST_CC` to `libllvm` for Linux targets. On macOS (`aarch64-darwin`), it points `BLOOD_LIBLLVM` at Nix's `libLLVM.dylib` and defaults `BLOOD_RELEASE_CC` to `libllvm` for native Apple Silicon targets, while dev and test builds keep upstream defaults.
+- `BLOOD_CC` still defaults to Nix's wrapped `clang` for C sources, linking, LTO, PGO, sanitizers, and modes or targets that do not use `libLLVM`. Setting `BLOOD_CC` uses your compiler without forcing `libllvm` unless you also set a per-mode variable. Set `BLOOD_RELEASE_CC`, `BLOOD_DEV_CC`, or `BLOOD_TEST_CC` to `clang` to opt out per mode, or set `BLOOD_LIBLLVM` or `BLOOD_LLVM_DLL` to use another library. If `blood` is overridden with an LLVM version below 18 or from `23.0` through `23.1.6`, the wrapper falls back to Clang.
+- The wrapper reads `BLOOD_NATIVE_TARGET` alongside `--target` and tracks which defaults it supplied itself, so nested `blood` invocations for Android, iOS, WebAssembly, or a custom `BLOOD_CC` do not inherit defaults from an outer wrapper.
+
 ## 0.10.0 - 2026-12-31
 
 ### Added

@@ -25,6 +25,22 @@
     if isLinux
     then defaultCC
     else "${clang.cc}/bin/clang";
+  llvmVersion = lib.getVersion clang.cc;
+  loadsInProcess = lib.versionAtLeast llvmVersion "18";
+  miscompilesLoops = lib.versionAtLeast llvmVersion "23" && lib.versionOlder llvmVersion "23.1.7";
+  libllvm =
+    if (isLinux || isDarwin) && loadsInProcess && !miscompilesLoops
+    then clang.cc.libllvm or null
+    else null;
+  defaultLibLLVM = lib.optionalString (libllvm != null) "${lib.getLib libllvm}/lib/libLLVM${stdenvNoCC.hostPlatform.extensions.sharedLibrary}";
+  libllvmModes =
+    if isLinux
+    then "BLOOD_DEV_CC BLOOD_RELEASE_CC BLOOD_TEST_CC"
+    else lib.optionalString isDarwin "BLOOD_RELEASE_CC";
+  hostOS =
+    if isLinux
+    then "linux"
+    else lib.optionalString isDarwin "darwin";
   selfUpdate =
     if allowSelfUpdate
     then "allowed"
@@ -40,6 +56,7 @@ in
 
     installPhase = ''
       runHook preInstall
+      ${lib.optionalString (defaultLibLLVM != "") "test -s '${defaultLibLLVM}'"}
       mkdir -p "$out/bin"
       ln -s ${unwrapped}/libexec "$out/libexec"
       for program in blood blood-dev; do
@@ -53,6 +70,9 @@ in
           --replace-fail '@defaultCC@' '${defaultCC}' \
           --replace-fail '@defaultSDK@' '${defaultSDK}' \
           --replace-fail '@wasmCC@' '${wasmCC}' \
+          --replace-fail '@defaultLibLLVM@' '${defaultLibLLVM}' \
+          --replace-fail '@libllvmModes@' '${libllvmModes}' \
+          --replace-fail '@hostOS@' '${hostOS}' \
           --replace-fail '@libexec@' '${unwrapped}/libexec/blood'
         chmod 0555 "$out/bin/$program"
       done
@@ -60,7 +80,7 @@ in
     '';
 
     passthru = {
-      inherit cc unwrapped;
+      inherit cc libllvm unwrapped;
       lld = linker;
       stdStore = "${unwrapped}/libexec/blood/std-store";
       inherit (release) commit commitObject oldestPin seed source;
