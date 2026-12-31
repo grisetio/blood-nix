@@ -35,6 +35,7 @@ Run `git add -N <file>` on new files, because Nix ignores files that Git does no
 | `pkgs/blood/wrapper.sh` | Wrapper for `blood` and `blood-dev` |
 | `pkgs/blood/cc.nix` | Clang with the system headers in its own directory, where Blood lets an external package's C sources read them. It turns off `_FORTIFY_SOURCE` for `-O0`, which `blood test` passes. |
 | `pkgs/build-blood-package/` | `buildBloodPackage` |
+| `pkgs/build-blood-package/fetch-deps.nix` | `fetchBloodDeps`, the dependency cache builder shared by `buildBloodPackage` |
 | `pkgs/build-blood-package/offline-deps.nix` | Gets the packages in `package.lock` without a hash. It rebuilds the Git mirror that `blood pkg fetch --offline` reads. For `mkDevShell`, it reports a lock that Blood refuses instead of failing. |
 | `pkgs/build-blood-package/deps-attrs.nix` | The settings that builds and dev shells share when they get those packages |
 | `pkgs/build-blood-package/git-mirror.sh` | Adds one commit to that mirror and proves that the files match it |

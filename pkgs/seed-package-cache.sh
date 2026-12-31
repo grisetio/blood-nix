@@ -99,7 +99,7 @@ package_trees=("$seed"/[!.]*)
 receipts=("$seed"/.[!.]*)
 missing=()
 for entry in "${package_trees[@]}" "${receipts[@]}"; do
-  if [[ ! -e "$cache/${entry##*/}" ]]; then
+  if [[ ! -e "$cache/${entry##*/}" && ! -L "$cache/${entry##*/}" ]]; then
     missing+=("$entry")
   fi
 done
@@ -112,7 +112,7 @@ if ((${#missing[@]})); then
   find "$staged" -type d -exec chmod 0755 {} +
   for entry in "${missing[@]}"; do
     name="${entry##*/}"
-    if ! problem="$(mv -T "$staged/$name" "$cache/$name" 2>&1)" && [[ ! -e "$cache/$name" ]]; then
+    if ! problem="$(mv -T -n "$staged/$name" "$cache/$name" 2>&1)" && [[ ! -e "$cache/$name" && ! -L "$cache/$name" ]]; then
       echo "$problem" >&2
       exit 1
     fi

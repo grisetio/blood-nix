@@ -7,6 +7,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `mkDevShell` includes `perf` on Linux so `blood profile --sample`, `--lines`, and `--callers` find it without per-project setup.
+- `fetchBloodDeps` builds a Blood project's locked dependency cache on its own (exported from `lib`, `overlays.default`, `default.nix`, and each release's `blood.fetchBloodDeps`).
+- Blood packages expose `stdStore` pointing at the sealed standard library directory.
+
+### Fixed
+
+- Fixed-output and offline dependency fetches create `$out` before running `blood pkg fetch`, preventing macOS failures when Blood checks `/nix/store` writability and guaranteeing `$out` exists when recording offline refusals.
+- Fixed-output dependency fetches fail when `package.lock` is missing after patches or modified by `blood pkg fetch`.
+- `mkDevShell`'s cache seeding preserves existing dangling symlinks and avoids clobbering concurrent entries.
 
 ## 0.9.0 - 2026-12-30
 

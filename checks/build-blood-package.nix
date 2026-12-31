@@ -1,10 +1,12 @@
 {
   lib,
+  b3sum,
   blood,
   bloodReleases,
   buildBloodPackage,
   callPackage,
   devShell,
+  fetchBloodDeps,
   git,
   mkShell,
   python3,
@@ -12,8 +14,10 @@
   stdenv,
   testers,
   wasmtime,
+  writeShellScriptBin,
   zlib,
 }: let
+  inherit (import ../pkgs/lock.nix {inherit lib;}) readLock;
   inherit (stdenv.hostPlatform) isLinux;
   sharedExtension = stdenv.hostPlatform.extensions.sharedLibrary;
 
@@ -153,34 +157,54 @@
       BLOOD_PKG_CACHE="$TMPDIR/cache" blood pkg lock
       rm -rf .blood
     '';
-  buildLockedGitApp = {
+  lockedGitAppArgs = {
     compiler,
     depsHash,
-  }:
-    buildBloodPackage {
-      pname = "locked-git-app";
-      version = "0.1.0";
-      src = lockedGitApp compiler;
-      blood = compiler;
-      inherit depsHash;
-      env.BLOOD_PKG_ALLOW_LOCAL = "1";
+  }: {
+    pname = "locked-git-app";
+    version = "0.1.0";
+    src = lockedGitApp compiler;
+    blood = compiler;
+    inherit depsHash;
+    env.BLOOD_PKG_ALLOW_LOCAL = "1";
+  };
+  unpinned = derivation:
+    derivation.overrideAttrs {
+      outputHash = null;
+      outputHashAlgo = null;
+      outputHashMode = null;
     };
-  withAnyDepsHash = package:
-    package.overrideAttrs (previous: {
-      bloodDeps = previous.bloodDeps.overrideAttrs {
-        outputHash = null;
-        outputHashAlgo = null;
-        outputHashMode = null;
-      };
-    });
-  dependent = withAnyDepsHash (buildLockedGitApp {
+  withAnyDepsHash = package: package.overrideAttrs (previous: {bloodDeps = unpinned previous.bloodDeps;});
+  dependent = withAnyDepsHash (buildBloodPackage (lockedGitAppArgs {
     compiler = blood;
     depsHash = lib.fakeHash;
-  });
-  hashedDependent = buildLockedGitApp {
+  }));
+  hashedDependentArgs = lockedGitAppArgs {
     compiler = bloodReleases."0.0.22";
     depsHash = "sha256-cmkFpvwmBgY1kIAirbbEsKmzjbatauBAXOgThowIay0=";
   };
+  hashedDependent = buildBloodPackage hashedDependentArgs;
+  directFixedDeps = fetchBloodDeps hashedDependentArgs;
+  boundFixedDeps = hashedDependentArgs.blood.fetchBloodDeps (removeAttrs hashedDependentArgs ["blood"]);
+
+  missingFetchLock = testers.testBuildFailure (unpinned (fetchBloodDeps (app
+    // {
+      pname = "missing-fetch-lock";
+      depsHash = lib.fakeHash;
+    })));
+  rewritingBlood =
+    writeShellScriptBin "blood" ''
+      echo rewritten >>package.lock
+      exit 3
+    ''
+    // {inherit (blood) version;};
+  rewrittenFetchLock = testers.testBuildFailure (unpinned (fetchBloodDeps {
+    pname = "rewritten-fetch-lock";
+    version = "0.1.0";
+    src = officialProject;
+    blood = rewritingBlood;
+    depsHash = lib.fakeHash;
+  }));
 
   officialRepository =
     runCommand "blood-official-repository" {
@@ -241,14 +265,18 @@
   });
 
   officialProject = ./fixtures/projects/lock-pin;
-  buildLocked = release: args:
-    buildBloodPackage ({
-        version = "0.1.0";
-        src = officialProject;
-        allowOldToolchain = lib.versionOlder release blood.oldestPin;
-      }
-      // args);
-  lockedOfficial = buildLocked "0.0.21" {pname = "locked-official";};
+  lockedArgs = release: args:
+    {
+      version = "0.1.0";
+      src = officialProject;
+      allowOldToolchain = lib.versionOlder release blood.oldestPin;
+    }
+    // args;
+  buildLocked = release: args: buildBloodPackage (lockedArgs release args);
+  lockedOfficialArgs = lockedArgs "0.0.21" {pname = "locked-official";};
+  lockedOfficial = buildBloodPackage lockedOfficialArgs;
+  directOfflineDeps = fetchBloodDeps lockedOfficialArgs;
+  boundOfflineDeps = bloodReleases."0.0.21".fetchBloodDeps (removeAttrs lockedOfficialArgs ["allowOldToolchain"]);
   redirectedOfficial = buildLocked "0.0.21" {
     pname = "redirected-official";
     env.BLOOD_PKG_OFFICIAL_REPO = "https://example.com/blood.git";
@@ -317,6 +345,7 @@
       echo '* -text -ident' >info/attributes
       git archive ${revision} | tar -x -C "$out"
     '';
+  gitPackagesUrl = "file://${gitPackages}";
   fetchFromFixture = {
     commit,
     tags,
@@ -325,14 +354,15 @@
     tree = gitPackagesAt commit;
     inherit (fetchGitSource {
       inherit commit tags;
-      url = "file://${gitPackages}";
+      url = gitPackagesUrl;
     }) commitObject;
   };
+  gitProject = ./fixtures/git-deps/project;
   buildGitDependent = pname: fetchGitSource:
     buildBloodPackage.override {offlineDeps = makeOfflineDeps {inherit fetchGitSource;};} {
       inherit pname;
       version = "0.1.0";
-      src = ./fixtures/git-deps/project;
+      src = gitProject;
       entry = "app.main";
     };
   gitDependent = buildGitDependent "git-dependent" fetchFromFixture;
@@ -341,17 +371,50 @@
     (buildGitDependent "incomplete-tree" (source: fetchFromFixture source // {tree = gitPackagesAt "v0.1.0";})).bloodDeps;
   movedTag =
     testers.testBuildFailure
-    ((fetchGitSource {
-        url = "file://${gitPackages}";
+    (unpinned
+      (fetchGitSource {
+        url = gitPackagesUrl;
         commit = "0123456789abcdef0123456789abcdef01234567";
         tags = ["refs/tags/v0.1.0"];
-      }).commitObject.overrideAttrs {
-        outputHash = null;
-        outputHashAlgo = null;
-        outputHashMode = null;
-      });
+      }).commitObject);
+
+  localGitProject = runCommand "blood-local-git-project" {} ''
+    cp -r --no-preserve=mode ${gitProject} "$out"
+    substituteInPlace "$out/package.lock" "$out/app/package.blood" \
+      --replace-fail https://example.com/packages.git ${gitPackagesUrl}
+  '';
+  gitReferenceCache = unpinned (fetchBloodDeps {
+    pname = "git-reference-cache";
+    version = "0.1.0";
+    src = localGitProject;
+    depsHash = lib.fakeHash;
+    env.BLOOD_PKG_ALLOW_LOCAL = "1";
+  });
+  mirrorFixture = {
+    commit,
+    ref,
+    ...
+  }: let
+    tags = lib.optional (ref != "") ref;
+    source = fetchFromFixture {inherit commit tags;};
+  in "bash ${../pkgs/build-blood-package/git-mirror.sh} ${lib.escapeShellArgs ([gitPackagesUrl commit source.tree source.commitObject] ++ tags)}";
+  gitMirrorCache =
+    runCommand "blood-git-mirror-cache" {
+      nativeBuildInputs = [b3sum blood git];
+      env.BLOOD_PKG_ALLOW_LOCAL = "1";
+    } ''
+      export HOME="$TMPDIR" BLOOD_PKG_CACHE="$out"
+      mkdir -p "$out"
+      cp -r --no-preserve=mode ${localGitProject} project
+      cd project
+      ${lib.concatMapStringsSep "\n" mirrorFixture (readLock {src = gitProject;}).deps}
+      blood pkg fetch --offline
+    '';
 in
   assert lib.assertMsg (lib.hasSuffix "/bin/app.exe" (lib.getExe windows)) "lib.getExe of a Windows build differs from the program that it installs";
+  assert lib.assertMsg (lib.all (deps: deps.drvPath == lockedOfficial.bloodDeps.drvPath) [directOfflineDeps boundOfflineDeps]) "fetchBloodDeps differs from buildBloodPackage for a lock that Nix reads";
+  assert lib.assertMsg (lib.all (deps: deps.drvPath == hashedDependent.bloodDeps.drvPath) [directFixedDeps boundFixedDeps]) "fetchBloodDeps differs from buildBloodPackage for a depsHash";
+  assert lib.assertMsg (fetchBloodDeps app == null && blood.fetchBloodDeps app == null && native.bloodDeps == null) "a project without locked packages has dependencies to fetch";
     runCommand "build-blood-package-check" {
       nativeBuildInputs = [python3 wasmtime];
     } ''
@@ -394,6 +457,31 @@ in
       grep -Fq 'package hash mismatch before parse: md' ${tamperedHash}/testBuildFailure.log
       grep -Fq "the fetched files differ from the commit's tree" ${incompleteTree}/testBuildFailure.log
       grep -Fq 'package.lock says refs/tags/v0.1.0' ${movedTag}/testBuildFailure.log
+      grep -Fq 'fetchBloodDeps: package.lock is missing' ${missingFetchLock}/testBuildFailure.log
+      grep -Fq 'fetchBloodDeps: blood pkg fetch changed package.lock' ${rewrittenFetchLock}/testBuildFailure.log
+
+      compare_caches() {
+        python3 -I ${./compare-package-caches.py} ${gitReferenceCache} "$1"
+      }
+      compare_caches ${gitMirrorCache}
+      manifest="$(cd ${gitMirrorCache} && find . -name package.blood -printf '%P\n' -quit)"
+      receipt="$(cd ${gitMirrorCache} && find . -maxdepth 1 -name '.git-*' -printf '%P\n' -quit)"
+      reports_change() {
+        expected="$1"
+        shift
+        rm -rf changed
+        cp -r ${gitMirrorCache} changed
+        chmod -R u+w changed
+        "$@"
+        if compare_caches changed 2>differences || [ "$(cat differences)" != "$expected" ]; then
+          echo "expected the cache comparison to report '$expected' after: $*" >&2
+          cat differences >&2
+          exit 1
+        fi
+      }
+      reports_change "changed: $manifest" sed -i 's/version/Version/' "changed/$manifest"
+      reports_change "changed: $manifest" chmod a+x "changed/$manifest"
+      reports_change "missing: $receipt" rm "changed/$receipt"
       test "$(head -c 7 ${staticlib}/lib/libexports.a)" = '!<arch>'
       touch "$out"
     ''

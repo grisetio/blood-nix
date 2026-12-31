@@ -512,5 +512,23 @@ in
         cat log >&2
         exit 1
       fi
+
+      mkdir -p seed/{installed,preexisting,racing} seeded
+      touch seed/.git-{installed,preexisting,racing}
+      ln -s absent seeded/preexisting
+      ln -s absent seeded/.git-preexisting
+      cp() {
+        command cp "$@"
+        ln -s absent seeded/racing
+        ln -s absent seeded/.git-racing
+      }
+      export -f cp
+      BLOOD_PKG_CACHE=seeded bash ${../pkgs/seed-package-cache.sh} seed /dev/null flat
+      unset -f cp
+      test -d seeded/installed
+      test -f seeded/.git-installed
+      for link in seeded/{,.git-}{preexisting,racing}; do
+        test "$(readlink "$link")" = absent
+      done
       touch "$out"
     ''

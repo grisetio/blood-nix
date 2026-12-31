@@ -6,6 +6,7 @@
   clang,
   git,
   lld,
+  offlineDeps,
   release,
   runtimeShell,
   selectBlood,
@@ -61,6 +62,7 @@ in
     passthru = {
       inherit cc unwrapped;
       lld = linker;
+      stdStore = "${unwrapped}/libexec/blood/std-store";
       inherit (release) commit commitObject oldestPin seed source;
       linuxArchive = release.archive "x86_64-linux";
       rawSkill = blood-skill;
@@ -69,7 +71,11 @@ in
         readme = ../../README.md;
       };
       buildBloodPackage = callPackage ../build-blood-package {
-        inherit selectBlood;
+        inherit offlineDeps selectBlood;
+        boundBlood = finalAttrs.finalPackage;
+      };
+      fetchBloodDeps = callPackage ../build-blood-package/fetch-deps.nix {
+        inherit offlineDeps selectBlood;
         boundBlood = finalAttrs.finalPackage;
       };
     };

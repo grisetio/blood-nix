@@ -58,6 +58,7 @@ in
     succeeds blood --version
     grep -Fq "blood ${version} " "$TMPDIR/log"
     succeeds blood-dev --version
+    test -s ${blood.stdStore}/sysroot.k2
     succeeds blood guide
 
     hint="update your blood-nix flake input"
