@@ -105,9 +105,10 @@ There is no binary cache to add or trust. On Linux, Nix patches the released com
 | `legacyPackages.<system>.blood_0_0_28` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
 | `legacyPackages.<system>.bloodReleases` | The same packages by version, such as `bloodReleases."0.0.28"` |
 | `lib.<system>.buildBloodPackage` | Offline builder for Blood packages, with the compiler the project pins |
+| `lib.<system>.fetchBloodDeps` | Offline dependency cache for a Blood project, for custom builders |
 | `lib.<system>.mkDevShell` | Dev shell with the compiler the project pins |
 | `lib.<system>.selectBlood` | The Blood package a project pins |
-| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-ui`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `bloodReleases`, and the `blood_0_0_28` style attributes |
+| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-ui`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `fetchBloodDeps`, `bloodReleases`, and the `blood_0_0_28` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
 | `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill and editor support |
 | `devShells.<system>.default` | The default Blood release, Git, and LLD, plus Clang and `perf` on Linux |
@@ -290,6 +291,12 @@ To set it:
 
 Repeat this when `package.lock` changes, or when Nix reports a hash mismatch after you move to another Blood release.
 
+To build the dependency cache on its own, call `blood-nix.lib.${system}.fetchBloodDeps`. The overlay, `import blood-nix { inherit pkgs; }`, and each release's `blood.fetchBloodDeps` expose the same helper. Pass `pname`, `version`, and `src`, plus any compiler arguments (`blood`, `toolchain`, `allowOldToolchain`), dependency arguments (`lockFile`, `depsHash`, `env`), and patch or unpack arguments (`sourceRoot`, `postUnpack`, `prePatch`, `patches`, `postPatch`) that you would pass to `buildBloodPackage`.
+
+`fetchBloodDeps` returns a derivation holding Blood's package cache and receipts, or `null` in automatic mode when Nix finds no locked external packages. `buildBloodPackage` exposes the same result as `package.bloodDeps`. To use the cache in a custom builder, copy it to a writable directory and set `BLOOD_PKG_CACHE` to the copy. In `depsHash` mode, a fresh fetch requires `package.lock` to exist in the unpacked source after patches and fails if `blood pkg fetch` modifies it; once the fixed-output store path is cached, Nix reuses it without re-running the fetch, and `lockFile` is still used only for toolchain selection.
+
+Each Blood package also exposes `blood.stdStore` for its sealed standard library directory and `blood.source` for the compiler's attested source tree.
+
 ## Pin a specific Blood release
 
 `blood` is the default release. Every attested release stays available from `v0.0.19` on:
@@ -298,7 +305,7 @@ Repeat this when `package.lock` changes, or when Nix reports a hash mismatch aft
 nix run github:grisetio/blood-nix#blood_0_0_28 -- --version
 ```
 
-A project that pins a release [gets it automatically](#compiler-version). Each release is also a full package with its own `skill` and a `buildBloodPackage` that ignores the project's pin, and the modules accept it as `package`:
+A project that pins a release [gets it automatically](#compiler-version). Each release is also a full package with its own `skill`, `stdStore`, `buildBloodPackage`, and `fetchBloodDeps` that ignore the project's pin, and the modules accept it as `package`:
 
 ```nix
 blood-nix.legacyPackages.${system}.blood_0_0_28.buildBloodPackage {

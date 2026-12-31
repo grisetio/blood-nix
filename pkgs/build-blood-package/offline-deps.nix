@@ -80,10 +80,12 @@
   sources = map sourceOf (lib.attrValues (lib.groupBy (dep: "${dep.url} ${dep.commit}") (map pinned lock.deps)));
 
   fetchPackages = ''
+    mkdir -p "$out"
     ${lib.concatMapStringsSep "\n" (source: "bash ${./git-mirror.sh} ${lib.escapeShellArgs ([source.url source.commit source.tree source.commitObject] ++ source.tags)}") sources}
     blood pkg fetch --offline
   '';
   recordRefusal = ''
+    mkdir -p "$out"
     status=0
     bash -euc ${lib.escapeShellArg fetchPackages} >"$refusal" 2>&1 || status=$?
     cat "$refusal"

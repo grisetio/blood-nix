@@ -33,7 +33,7 @@
   meta ? {},
   ...
 } @ args: let
-  inherit (import ../lock.nix {inherit lib;}) projectManifests readLock;
+  inherit (import ../lock.nix {inherit lib;}) readLock;
 
   compiler = selectBlood {inherit allowOldToolchain blood lockFile src toolchain;};
 
@@ -97,54 +97,15 @@
     install -m644 ${writeText "package.lock" (builtins.readFile lock.file)} package.lock
   '';
 
-  sourceAttrs =
-    builtins.intersectAttrs {
-      patches = null;
-      postPatch = null;
-      postUnpack = null;
-      prePatch = null;
-      sourceRoot = null;
-    }
-    args;
-  depsAttrs = {name = "${pname}-${version}-blood-${compiler.version}-deps";} // import ./deps-attrs.nix env // sourceAttrs;
-
-  fetchedDeps = stdenvNoCC.mkDerivation (depsAttrs
+  fetchBloodDeps = callPackage ./fetch-deps.nix {
+    inherit cacert offlineDeps selectBlood stdenvNoCC writeText;
+    boundBlood = null;
+  };
+  bloodDeps = fetchBloodDeps (args
     // {
-      inherit src;
-      nativeBuildInputs = [compiler];
-      installPhase = ''
-        runHook preInstall
-        export HOME="$TMPDIR/blood-home"
-        mkdir -p "$HOME"
-        rm -rf .blood
-        BLOOD_PKG_CACHE="$out" blood pkg fetch
-        rm -rf "$out/git"
-        runHook postInstall
-      '';
-      env = depsAttrs.env // {GIT_SSL_CAINFO = "${cacert}/etc/ssl/certs/ca-bundle.crt";};
-      impureEnvVars = lib.fetchers.proxyImpureEnvVars;
-      outputHashMode = "recursive";
-      outputHashAlgo =
-        if depsHash == ""
-        then "sha256"
-        else null;
-      outputHash = depsHash;
+      inherit version;
+      blood = compiler;
     });
-
-  bloodDeps =
-    if depsHash != null
-    then fetchedDeps
-    else if lock == null || lock.deps == []
-    then null
-    else
-      offlineDeps (depsAttrs
-        // {
-          inherit compiler lock installLock;
-          src =
-            if sourceAttrs == {}
-            then projectManifests src
-            else src;
-        });
 in
   clangStdenv.mkDerivation (
     {

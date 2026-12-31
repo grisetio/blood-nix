@@ -6,13 +6,14 @@
   pins = lib.importJSON ./releases.json;
 
   selectBlood = import ./select-blood.nix {inherit bloodReleases lib pins;};
+  offlineDeps = callPackage ./build-blood-package/offline-deps.nix {};
 
   releases = lib.mapAttrs (version: _: callPackage ./release.nix {inherit pins version;}) pins.releases;
   release = releases.${pins.default};
 
   packageRelease = release: let
     blood-skill = callPackage ./blood-skill {inherit release;};
-    baseBlood = callPackage ./blood {inherit release blood-skill selectBlood;};
+    baseBlood = callPackage ./blood {inherit release blood-skill offlineDeps selectBlood;};
   in
     baseBlood
     // {
@@ -31,8 +32,15 @@
   tree-sitter-blood = callPackage ./tree-sitter-blood {inherit release;};
 in {
   inherit blood bloodReleases selectBlood tree-sitter-blood;
-  buildBloodPackage = callPackage ./build-blood-package {inherit selectBlood;};
-  mkDevShell = callPackage ./dev-shell.nix {inherit selectBlood;};
+  buildBloodPackage = callPackage ./build-blood-package {
+    inherit offlineDeps selectBlood;
+    boundBlood = null;
+  };
+  fetchBloodDeps = callPackage ./build-blood-package/fetch-deps.nix {
+    inherit offlineDeps selectBlood;
+    boundBlood = null;
+  };
+  mkDevShell = callPackage ./dev-shell.nix {inherit offlineDeps selectBlood;};
   blood-nvim = callPackage ./blood-nvim {inherit release tree-sitter-blood;};
   blood-skill = blood.rawSkill;
   blood-skill-nix = blood.skill;

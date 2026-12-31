@@ -35,13 +35,43 @@
     pkgs
     // {
       callPackage = lib.callPackageWith scope;
+      boundBlood = pkgs.hello;
+      offlineDeps = pkgs.hello;
       pins = {};
       release = {version = "9.9.9";};
       version = "9.9.9";
     });
+  unrelatedNonFlake = import ../default.nix {pkgs = pkgsWithUnrelatedNames;};
+  unrelatedOverlay = self.overlays.default pkgsWithUnrelatedNames pkgs;
+
   project = {src = ../templates/app;};
-  projectDerivations = {
+  lockedProject = {
+    src = ./fixtures/projects/lock-pin;
+    blood = bloodReleases."0.0.21";
+  };
+  named = args:
+    args
+    // {
+      pname = "app";
+      version = "0.1.0";
+    };
+  builderDerivations = {
     buildBloodPackage,
+    fetchBloodDeps,
+    ...
+  }:
+    map drvPath [
+      (buildBloodPackage (named project))
+      (buildBloodPackage (named lockedProject))
+      (fetchBloodDeps (named lockedProject))
+      (fetchBloodDeps (named project // {depsHash = lib.fakeHash;}))
+    ];
+  projectDerivations = packages: {
+    unbound = builderDerivations packages;
+    bound = builderDerivations packages.blood;
+    stdStore = builtins.unsafeDiscardStringContext packages.blood.stdStore;
+  };
+  shellDerivations = {
     mkDevShell,
     selectBlood,
     ...
@@ -53,12 +83,11 @@
         allowOldToolchain = true;
       })
       (mkDevShell project)
-      (buildBloodPackage (project
-        // {
-          pname = "app";
-          version = "0.1.0";
-        }))
+      (mkDevShell lockedProject)
     ];
+  flakeInterface = self.lib.${system} // {inherit blood;};
+  sameProjectDerivations = packages: projectDerivations packages == projectDerivations flakeInterface;
+  sameShellDerivations = packages: shellDerivations packages == shellDerivations flakeInterface;
 
   pins = lib.importJSON ../pkgs/releases.json;
   sourceCheckWithSeed = seed:
@@ -85,11 +114,10 @@ in
   assert lib.assertMsg (lib.mapAttrs (_: evaluate) nonFlake.bloodReleases == evaluated) "default.nix's bloodReleases differs from legacyPackages";
   assert lib.assertMsg (sameDerivations flakePackages nonFlakePackages) "default.nix's packages differ from the flake's";
   assert lib.assertMsg (lib.all (sameDerivations releaseAliases) [nonFlake nonFlake.bloodByAttribute]) "default.nix's blood_<version> attributes differ from legacyPackages";
-  assert lib.assertMsg (lib.all (sameDerivations overlayPackages) [
-    (import ../default.nix {pkgs = pkgsWithUnrelatedNames;})
-    (self.overlays.default pkgsWithUnrelatedNames pkgs)
-  ]) "an unrelated pkgs.pins, pkgs.release or pkgs.version changes the packages";
-  assert lib.assertMsg (projectDerivations nonFlake == projectDerivations self.lib.${system}) "default.nix's builders differ from the flake's";
+  assert lib.assertMsg (lib.all (sameDerivations overlayPackages) [unrelatedNonFlake unrelatedOverlay]) "an unrelated pkgs.boundBlood, pkgs.offlineDeps, pkgs.pins, pkgs.release or pkgs.version changes the packages";
+  assert lib.assertMsg (sameProjectDerivations nonFlake && sameShellDerivations nonFlake) "default.nix's builders differ from the flake's";
+  assert lib.assertMsg (sameProjectDerivations overlay) "the overlay's builders differ from the flake's";
+  assert lib.assertMsg (lib.all sameProjectDerivations [unrelatedNonFlake unrelatedOverlay] && sameShellDerivations unrelatedNonFlake) "an unrelated pkgs.boundBlood or pkgs.offlineDeps changes the builders";
   assert lib.assertMsg (lib.all (release: hasSeed release || refuses release.tests.source) (builtins.attrValues bloodReleases)) "tests.source evaluates for a release that pins no seed for ${system}";
   assert lib.assertMsg (lib.all seedArchiveMatchesPin (builtins.attrNames bloodReleases)) "a seed's archive differs from the release that the seed names";
   assert lib.assertMsg (!refuses (sourceCheckWithSeed {

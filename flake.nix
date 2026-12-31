@@ -38,7 +38,7 @@
     });
 
     lib = forAllSystems (pkgs: {
-      inherit (bloodPackages pkgs) buildBloodPackage mkDevShell selectBlood;
+      inherit (bloodPackages pkgs) buildBloodPackage fetchBloodDeps mkDevShell selectBlood;
     });
 
     overlays.default = final: _prev: let
@@ -46,7 +46,7 @@
     in
       packages.bloodByAttribute
       // {
-        inherit (packages) blood blood-nvim blood-skill blood-skill-nix blood-ui blood-vscode blood-zed bloodReleases buildBloodPackage tree-sitter-blood;
+        inherit (packages) blood blood-nvim blood-skill blood-skill-nix blood-ui blood-vscode blood-zed bloodReleases buildBloodPackage fetchBloodDeps tree-sitter-blood;
       };
 
     nixosModules.default = lib.modules.importApply ./modules/system.nix self;
