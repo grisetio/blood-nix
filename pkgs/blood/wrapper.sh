@@ -9,6 +9,28 @@ default_git="@git@"
 default_cc="@defaultCC@"
 default_sdk="@defaultSDK@"
 wasm_cc="@wasmCC@"
+default_libllvm="@defaultLibLLVM@"
+libllvm_modes="@libllvmModes@"
+host_os="@hostOS@"
+
+drop_outer_defaults() {
+  local outer_defaults entry name
+  IFS=' ' read -ra outer_defaults <<<"${BLOOD_NIX_DEFAULTS:-}"
+  unset BLOOD_NIX_DEFAULTS
+  for entry in "${outer_defaults[@]}"; do
+    name="${entry%%=*}"
+    if [[ "$name" =~ ^[A-Z_]+$ && "$name=${!name-}" == "$entry" ]]; then
+      unset "$name"
+    fi
+  done
+}
+
+set_default() {
+  if [[ -z "${!1:-}" ]]; then
+    export "$1=$2"
+    export BLOOD_NIX_DEFAULTS="${BLOOD_NIX_DEFAULTS:+$BLOOD_NIX_DEFAULTS }$1=$2"
+  fi
+}
 
 args=("$@")
 position=0
@@ -56,11 +78,22 @@ refuse_self_update() {
 }
 
 targets=()
+add_target() {
+  local target="${1#"${1%%[![:space:]]*}"}"
+  targets+=("${target%"${target##*[![:space:]]}"}")
+}
+
 collect_targets() {
   local arg expect_target=0
+  case "${1:-}" in
+    -*) ;;
+    *.blood | *.🩸)
+      return
+      ;;
+  esac
   for arg in "$@"; do
     if ((expect_target)); then
-      targets+=("$arg")
+      add_target "$arg"
       expect_target=0
       continue
     fi
@@ -72,36 +105,73 @@ collect_targets() {
         expect_target=1
         ;;
       --target=*)
-        targets+=("${arg#--target=}")
+        add_target "${arg#--target=}"
         ;;
     esac
   done
 }
 
+drop_outer_defaults
 if [[ "$self_update" != allowed ]]; then
   refuse_self_update
 fi
 
 collect_targets "$@"
+if ((${#targets[@]} == 0)) && [[ "${BLOOD_NATIVE_TARGET:-}" == *[![:space:]]* ]]; then
+  add_target "$BLOOD_NATIVE_TARGET"
+fi
+
 cc="$default_cc"
+use_libllvm=1
 for target in "${targets[@]}"; do
   case "$target" in
-    *android* | *ios* | *maccatalyst* | *tvos* | *visionos* | *xros* | *watchos*)
+    *android*)
       cc=
+      use_libllvm=0
+      ;;
+    linux-* | *-linux | *-linux-*)
+      if [[ "$host_os" != linux ]]; then
+        use_libllvm=0
+      fi
       ;;
     wasm* | wasi*)
       cc="$wasm_cc"
+      use_libllvm=0
       export NIX_HARDENING_ENABLE=
+      ;;
+    *ios* | *maccatalyst* | *tvos* | *visionos* | *xros* | *watchos*)
+      cc=
+      use_libllvm=0
+      ;;
+    macos-arm64 | arm64-*darwin* | aarch64-*darwin* | arm64-*macos* | aarch64-*macos*)
+      if [[ "$host_os" != darwin ]]; then
+        use_libllvm=0
+      fi
+      ;;
+    *)
+      use_libllvm=0
       ;;
   esac
 done
+
+if ((use_libllvm)) && [[ -n "$default_libllvm" ]]; then
+  if [[ -z "${BLOOD_LIBLLVM:-}${BLOOD_LLVM_DLL:-}" ]]; then
+    set_default BLOOD_LIBLLVM "$default_libllvm"
+  fi
+  if [[ -z "${BLOOD_CC:-}" ]]; then
+    IFS=' ' read -ra modes <<<"$libllvm_modes"
+    for mode in "${modes[@]}"; do
+      set_default "$mode" libllvm
+    done
+  fi
+fi
 if [[ -n "$cc" ]]; then
-  export BLOOD_CC="${BLOOD_CC:-$cc}"
+  set_default BLOOD_CC "$cc"
   if [[ -n "$default_sdk" && -z "${SDKROOT:-}${DEVELOPER_DIR:-}" ]]; then
-    export SDKROOT="$default_sdk"
+    set_default SDKROOT "$default_sdk"
   fi
 fi
 export PATH="${PATH:+$PATH:}$fallback_path"
-export BLOOD_GIT="${BLOOD_GIT:-$default_git}"
-export BLOOD_TOOLCHAIN="${BLOOD_TOOLCHAIN:-local}"
+set_default BLOOD_GIT "$default_git"
+set_default BLOOD_TOOLCHAIN local
 exec "@libexec@/$program" "$@"

@@ -3,10 +3,11 @@
   apple-sdk,
   blood,
   clang,
+  coreutils,
   lld,
   runCommand,
-  runtimeShell,
   stdenv,
+  writeShellScript,
 }: let
   inherit (stdenv.hostPlatform) isDarwin isLinux;
   inherit (blood) cc version;
@@ -17,6 +18,29 @@
     if isDarwin
     then clang.cc
     else cc;
+  modes = release:
+    if isLinux
+    then "dev=libllvm release=${release} test=libllvm"
+    else "dev= release=${release} test=";
+  inProcess = "libllvm=${llvmLibrary} ${modes "libllvm"}";
+  outOfProcess = "libllvm= dev= release= test=";
+  inProcessWhen = isHost:
+    if isHost
+    then inProcess
+    else outOfProcess;
+  defaultsToLibLLVM = version: (blood.override {clang = clang // {cc = clang.cc // {inherit version;};};}).libllvm != null;
+  libllvm =
+    assert lib.assertMsg (blood.libllvm != null) "blood has no libLLVM, so native builds run one clang per object";
+    assert lib.assertMsg (lib.all defaultsToLibLLVM ["18.1.8" "22.1.0" "23.1.7"]) "blood refuses a libLLVM that it can use";
+    assert lib.assertMsg (!lib.any defaultsToLibLLVM ["17.0.6" "23.1.0" "23.1.6"]) "blood defaults to a libLLVM that is too old or miscompiles loops"; blood.libllvm;
+  llvmLibrary = "${lib.getLib libllvm}/lib/libLLVM${stdenv.hostPlatform.extensions.sharedLibrary}";
+  probe = writeShellScript "blood-probe" ''
+    if [ "$1" = nest ]; then
+      shift 2
+      exec ${coreutils}/bin/env "$@"
+    fi
+    echo "cc=''${BLOOD_CC-} sdk=''${SDKROOT-} hardening=''${NIX_HARDENING_ENABLE-default} libllvm=''${BLOOD_LIBLLVM-} dev=''${BLOOD_DEV_CC-} release=''${BLOOD_RELEASE_CC-} test=''${BLOOD_TEST_CC-}"
+  '';
 in
   runCommand "blood-packaging-check" {} ''
     export HOME="$TMPDIR/home" BLOOD_OFFLINE=1
@@ -101,8 +125,9 @@ in
 
     mkdir "$TMPDIR/probe"
     substitute ${blood}/bin/blood "$TMPDIR/probe/wrapper" --replace-fail ${blood.unwrapped}/libexec/blood "$TMPDIR/probe"
-    printf '#!%s\necho "cc=''${BLOOD_CC-} sdk=''${SDKROOT-} hardening=''${NIX_HARDENING_ENABLE-default}"\n' ${runtimeShell} >"$TMPDIR/probe/blood"
-    chmod +x "$TMPDIR/probe/wrapper" "$TMPDIR/probe/blood"
+    ln -s ${probe} "$TMPDIR/probe/blood"
+    substitute "$TMPDIR/probe/wrapper" "$TMPDIR/probe/wrapper-without-libllvm" --replace-fail ${llvmLibrary} ""
+    chmod +x "$TMPDIR/probe/wrapper" "$TMPDIR/probe/wrapper-without-libllvm"
     toolchain() {
       expected="$1"
       shift
@@ -112,18 +137,79 @@ in
       fi
     }
     wrapper="$TMPDIR/probe/wrapper"
-    toolchain "cc=${cc}/bin/clang sdk=${nativeSDK} hardening=default" "$wrapper" build
-    toolchain "cc=/my/clang sdk=${nativeSDK} hardening=default" BLOOD_CC=/my/clang "$wrapper" build
-    toolchain "cc=${cc}/bin/clang sdk=/my/sdk hardening=default" SDKROOT=/my/sdk "$wrapper" build
-    toolchain "cc=${cc}/bin/clang sdk= hardening=default" DEVELOPER_DIR=/my/xcode "$wrapper" build
-    for target in wasm32 wasm32-unknown-unknown wasi; do
-      toolchain "cc=${wasmCC}/bin/clang sdk=${nativeSDK} hardening=" "$wrapper" build --target "$target"
+    host="cc=${cc}/bin/clang sdk=${nativeSDK} hardening=default"
+    my_clang="cc=/my/clang sdk=${nativeSDK} hardening=default"
+    wasm="cc=${wasmCC}/bin/clang sdk=${nativeSDK} hardening= ${outOfProcess}"
+    app="cc= sdk= hardening=default ${outOfProcess}"
+    library="libllvm=${llvmLibrary}"
+
+    toolchain "$host ${inProcess}" "$wrapper" build
+    toolchain "$host ${outOfProcess}" "$TMPDIR/probe/wrapper-without-libllvm" build
+    toolchain "cc=${cc}/bin/clang sdk=/my/sdk hardening=default ${inProcess}" SDKROOT=/my/sdk "$wrapper" build
+    toolchain "cc=${cc}/bin/clang sdk= hardening=default ${inProcess}" DEVELOPER_DIR=/my/xcode "$wrapper" build
+
+    toolchain "$my_clang $library dev= release= test=" BLOOD_CC=/my/clang "$wrapper" build
+    toolchain "$my_clang $library dev= release=libllvm test=" BLOOD_CC=/my/clang BLOOD_RELEASE_CC=libllvm "$wrapper" build
+    toolchain "$host $library ${modes "clang"}" BLOOD_RELEASE_CC=clang "$wrapper" build
+    toolchain "$host libllvm=/my/libLLVM ${modes "libllvm"}" BLOOD_LIBLLVM=/my/libLLVM "$wrapper" build
+    toolchain "$host libllvm= ${modes "libllvm"}" BLOOD_LLVM_DLL=/my/libLLVM.so "$wrapper" build
+
+    for target in wasm32 wasm32-unknown-unknown wasi " wasm32 "; do
+      toolchain "$wasm" "$wrapper" build --target "$target"
+      toolchain "$wasm" BLOOD_NATIVE_TARGET="$target" "$wrapper" build
     done
-    toolchain "cc=/my/clang sdk=${nativeSDK} hardening=" BLOOD_CC=/my/clang "$wrapper" build --target=wasm32
-    for target in android-arm64 ios-arm64 maccatalyst-arm64 tvos-arm64 visionos-sim-arm64 arm64-apple-xros1.0 watchos-arm64; do
-      toolchain "cc= sdk= hardening=default" "$wrapper" build --target "$target"
-      toolchain "cc= sdk= hardening=default" "$wrapper" build --target="$target"
+    toolchain "cc=/my/clang sdk=${nativeSDK} hardening= ${outOfProcess}" BLOOD_CC=/my/clang "$wrapper" build --target=wasm32
+    for target in android-arm64 aarch64-unknown-linux-android28 ios-arm64 maccatalyst-arm64 tvos-arm64 visionos-sim-arm64 arm64-apple-xros1.0 watchos-arm64; do
+      toolchain "$app" "$wrapper" build --target "$target"
+      toolchain "$app" "$wrapper" build --target="$target"
+      toolchain "$app" BLOOD_NATIVE_TARGET="$target" "$wrapper" build
     done
+    for target in linux-x64 linux-arm64 x86_64-linux aarch64-linux-gnu x86_64-unknown-linux-musl x86_64-helios-linux-gnu; do
+      toolchain "$host ${inProcessWhen isLinux}" "$wrapper" build --target "$target"
+      toolchain "$host ${inProcessWhen isLinux}" BLOOD_NATIVE_TARGET="$target" "$wrapper" build
+    done
+    for target in macos-arm64 arm64-darwin aarch64-apple-darwin arm64-apple-darwin24.0.0 arm64-apple-macosx15.0 aarch64-unknown-macos; do
+      toolchain "$host ${inProcessWhen isDarwin}" "$wrapper" build --target "$target"
+      toolchain "$host ${inProcessWhen isDarwin}" BLOOD_NATIVE_TARGET="$target" "$wrapper" build
+    done
+    for target in macos-x64 x86_64-apple-darwin windows-x64 aarch64-pc-windows-msvc unknown; do
+      toolchain "$host ${outOfProcess}" "$wrapper" build --target "$target"
+    done
+    toolchain "$host ${inProcess}" BLOOD_NATIVE_TARGET=" " "$wrapper" build
+    toolchain "$wasm" BLOOD_NATIVE_TARGET=android-arm64 "$wrapper" build --target=wasm32
+    toolchain "$app" BLOOD_NATIVE_TARGET=wasm32 "$wrapper" build --target android-arm64
+
+    for script in foo.blood ./foo.🩸; do
+      toolchain "$host ${inProcess}" "$wrapper" "$script" --target=android-arm64
+      toolchain "$wasm" BLOOD_NATIVE_TARGET=wasm32 "$wrapper" "$script" --target=android-arm64
+      toolchain "$host ${inProcess}" "$wrapper" run "$script" -- --target=android-arm64
+      toolchain "$app" "$wrapper" run "$script" --target=android-arm64
+    done
+
+    nested() {
+      expected="$1"
+      shift
+      toolchain "$expected" "$wrapper" nest -- "$@"
+    }
+    nested "$host ${inProcess}" "$wrapper" build
+    nested "$host ${inProcess}" "$wrapper" nest -- "$wrapper" build
+    nested "$my_clang $library dev= release= test=" BLOOD_CC=/my/clang "$wrapper" build
+    nested "$my_clang $library dev= release=libllvm test=" BLOOD_CC=/my/clang "$wrapper" nest -- BLOOD_RELEASE_CC=libllvm "$wrapper" build
+    nested "$host $library ${modes "clang"}" BLOOD_RELEASE_CC=clang "$wrapper" build
+    nested "$host libllvm= ${modes "libllvm"}" BLOOD_LLVM_DLL=/my/libLLVM "$wrapper" build
+    nested "cc=${cc}/bin/clang sdk= hardening=default ${inProcess}" DEVELOPER_DIR=/my/xcode "$wrapper" build
+    nested "$app" "$wrapper" build --target=android-arm64
+    nested "$app" "$wrapper" build --target=ios-arm64
+    nested "$wasm" "$wrapper" build --target=wasm32
+    toolchain "$my_clang $library dev= release= test=" BLOOD_CC=/my/clang "$wrapper" nest -- "$wrapper" build
+    toolchain "$host ${inProcess}" "$wrapper" nest --target=android-arm64 "$wrapper" build
+
+    outer=(BLOOD_LIBLLVM=/outer/libLLVM BLOOD_DEV_CC=libllvm BLOOD_RELEASE_CC=libllvm BLOOD_TEST_CC=libllvm BLOOD_CC=/outer/clang SDKROOT=/outer/sdk)
+    toolchain "$host ${inProcess}" "''${outer[@]}" BLOOD_NIX_DEFAULTS="''${outer[*]}" "$wrapper" build
+    toolchain "$app" "''${outer[@]}" BLOOD_NIX_DEFAULTS="''${outer[*]}" "$wrapper" build --target=android-arm64
+    toolchain "$my_clang $library dev= release= test=" "''${outer[@]}" BLOOD_NIX_DEFAULTS="''${outer[*]}" BLOOD_CC=/my/clang "$wrapper" build
+    toolchain "cc=/outer/clang sdk=/outer/sdk hardening=default libllvm=/outer/libLLVM dev=libllvm release=libllvm test=libllvm" "''${outer[@]}" "$wrapper" build
+    toolchain "$host ${inProcess}" BLOOD_NIX_DEFAULTS='= a[0]=x BLOOD_CC' "$wrapper" build
 
     succeeds blood new hello
     cd hello
@@ -140,11 +226,35 @@ in
       mkdir "$TMPDIR/uncached"
       succeeds env -i HOME="$TMPDIR/uncached" TMPDIR="$TMPDIR" PATH="${blood}/bin" "$@"
     }
-    uncached blood build -o "$TMPDIR/uncached-bin"
-    test "$("$TMPDIR/uncached-bin")" = "hello from hello"
-    if grep -Eq 'nix-wrapped compiler|overriding' "$TMPDIR/log"; then
-      fail "expected the default compiler to accept Blood's target quietly"
-    fi
+    in_process() {
+      uncached BLOOD_LIBLLVM_TRACE=1 "$@"
+      if ! grep -Fq "libllvm trace:" "$TMPDIR/log"; then
+        fail "expected libLLVM to compile in process: $*"
+      fi
+    }
+    out_of_process() {
+      uncached BLOOD_LIBLLVM_TRACE=1 "$@"
+      if grep -Fq "libllvm trace:" "$TMPDIR/log"; then
+        fail "expected clang to compile: $*"
+      fi
+    }
+    quiet() {
+      "$@" -o "$TMPDIR/uncached-bin"
+      test "$("$TMPDIR/uncached-bin")" = "hello from hello"
+      if grep -Eq 'nix-wrapped compiler|overriding' "$TMPDIR/log"; then
+        fail "expected the default compiler to accept Blood's target quietly: $*"
+      fi
+    }
+    quiet in_process blood build
+    quiet out_of_process BLOOD_RELEASE_CC=clang blood build
+    quiet ${
+      if isLinux
+      then "in_process"
+      else "out_of_process"
+    } blood build --dev
+    quiet out_of_process BLOOD_DEV_CC=clang blood build --dev
+    ${lib.optionalString isLinux "in_process blood test"}
+    out_of_process BLOOD_TEST_CC=clang blood test
     uncached_wasm() {
       uncached "$@" -o "$TMPDIR/uncached.wasm"
       cmp "$TMPDIR/hello.wasm" "$TMPDIR/uncached.wasm"
