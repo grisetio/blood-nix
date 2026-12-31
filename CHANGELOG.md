@@ -4,11 +4,17 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-31
+
 ### Added
 
 - `mkDevShell` includes `perf` on Linux so `blood profile --sample`, `--lines`, and `--callers` find it without per-project setup.
 - `fetchBloodDeps` builds a Blood project's locked dependency cache on its own (exported from `lib`, `overlays.default`, `default.nix`, and each release's `blood.fetchBloodDeps`).
 - Blood packages expose `stdStore` pointing at the sealed standard library directory.
+
+### Changed
+
+- The default release is Blood `v0.0.29`. It raises Blood's security floor from `v0.0.26` to `v0.0.29`, so a project that pins an older release must upgrade or set `allowOldToolchain = true`.
 
 ### Fixed
 
