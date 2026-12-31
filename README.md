@@ -17,7 +17,7 @@
 <p align="center">
   <a href="https://github.com/grisetio/blood-nix/actions/workflows/ci.yml"><img src="https://github.com/grisetio/blood-nix/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://github.com/grisetio/blood-nix/actions/workflows/verify-source.yml"><img src="https://github.com/grisetio/blood-nix/actions/workflows/verify-source.yml/badge.svg?branch=main" alt="Verify source status"></a>
-  <a href="pkgs/releases.json"><img src="https://img.shields.io/badge/blood-v0.0.28-dc1f3a?style=flat&labelColor=090909" alt="Pinned Blood release"></a>
+  <a href="pkgs/releases.json"><img src="https://img.shields.io/badge/blood-v0.0.29-dc1f3a?style=flat&labelColor=090909" alt="Pinned Blood release"></a>
   <a href="#platforms"><img src="https://img.shields.io/badge/systems-linux%20%C2%B7%20darwin-30363d?style=flat&labelColor=090909" alt="Supported systems: Linux and macOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30363d?style=flat&labelColor=090909" alt="MIT license"></a>
 </p>
@@ -102,13 +102,13 @@ There is no binary cache to add or trust. On Linux, Nix patches the released com
 | `packages.<system>.blood-ui` | Libraries for programs that use Blood's [`ui`](#native-ui) package |
 | `packages.<system>.tree-sitter-blood` | Compiled grammar in `parser`, with `queries/*.scm` |
 | `packages.<system>.update`, `apps.<system>.update` | `blood-nix-update`, which verifies and pins a release in a checkout of this repository |
-| `legacyPackages.<system>.blood_0_0_28` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
-| `legacyPackages.<system>.bloodReleases` | The same packages by version, such as `bloodReleases."0.0.28"` |
+| `legacyPackages.<system>.blood_0_0_29` | One pinned Blood release. Every release in `pkgs/releases.json` has such an attribute. |
+| `legacyPackages.<system>.bloodReleases` | The same packages by version, such as `bloodReleases."0.0.29"` |
 | `lib.<system>.buildBloodPackage` | Offline builder for Blood packages, with the compiler the project pins |
 | `lib.<system>.fetchBloodDeps` | Offline dependency cache for a Blood project, for custom builders |
 | `lib.<system>.mkDevShell` | Dev shell with the compiler the project pins |
 | `lib.<system>.selectBlood` | The Blood package a project pins |
-| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-ui`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `fetchBloodDeps`, `bloodReleases`, and the `blood_0_0_28` style attributes |
+| `overlays.default` | `blood`, `blood-skill`, `blood-skill-nix`, `blood-nvim`, `blood-ui`, `blood-vscode`, `blood-zed`, `tree-sitter-blood`, `buildBloodPackage`, `fetchBloodDeps`, `bloodReleases`, and the `blood_0_0_29` style attributes |
 | `nixosModules.default`, `darwinModules.default` | `programs.blood` for NixOS and nix-darwin |
 | `homeManagerModules.default` | `programs.blood` for Home Manager, with the agent skill and editor support |
 | `devShells.<system>.default` | The default Blood release, Git, and LLD, plus Clang and `perf` on Linux |
@@ -302,20 +302,20 @@ Each Blood package also exposes `blood.stdStore` for its sealed standard library
 `blood` is the default release. Every attested release stays available from `v0.0.19` on:
 
 ```sh
-nix run github:grisetio/blood-nix#blood_0_0_28 -- --version
+nix run github:grisetio/blood-nix#blood_0_0_29 -- --version
 ```
 
 A project that pins a release [gets it automatically](#compiler-version). Each release is also a full package with its own `skill`, `stdStore`, `buildBloodPackage`, and `fetchBloodDeps` that ignore the project's pin, and the modules accept it as `package`:
 
 ```nix
-blood-nix.legacyPackages.${system}.blood_0_0_28.buildBloodPackage {
+blood-nix.legacyPackages.${system}.blood_0_0_29.buildBloodPackage {
   pname = "app";
   version = "0.1.0";
   src = ./.;
 }
 ```
 
-To choose by version string, use `blood-nix.legacyPackages.${system}.bloodReleases."0.0.28"`.
+To choose by version string, use `blood-nix.legacyPackages.${system}.bloodReleases."0.0.29"`.
 
 ## Install with a module
 
@@ -445,8 +445,8 @@ An automated workflow checks for new releases every six hours, opens a pull requ
 
 ```sh
 just bump
-just bump 0.0.28
-just bump --no-default 0.0.28
+just bump 0.0.29
+just bump --no-default 0.0.29
 ```
 
 The first two also make the release the default and keep the version examples in `README.md` in sync. All of them need a signed-in [GitHub CLI](https://cli.github.com).
