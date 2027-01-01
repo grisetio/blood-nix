@@ -1,6 +1,6 @@
 {
-  "default": "0.0.29",
-  "oldestPin": "0.0.29",
+  "default": "0.0.30",
+  "oldestPin": "0.0.30",
   "releases": {
     "0.0.19": {
       "commit": "2d107f137191b2c89b36998034017627a48fbf34",
@@ -363,6 +363,103 @@
           "aarch64-darwin": "sha256-ZwN/SxPW6OrP2fMg2sKgL59v45MmO+0G0CuigdstnuE=",
           "x86_64-linux": "sha256-ZyL0jsBAcBdZXAU5aCB3EyOFYHcQ8WV+N2aISmSDNls=",
           "aarch64-linux": "sha256-ZXYQ82osCwQUimUfLxMI9Y7zBOEfKZGkt+CtIgfbG84="
+        }
+      },
+      "nativeArchives": {
+        "pkg/crypto/awslc": {
+          "android-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/da23710d6859201dab5ff5200446b11de16dd81ecb5908af30c365230a6fc0fe/awslc-5.19.0-1-android-arm64.tar.gz",
+            "sha256": "da23710d6859201dab5ff5200446b11de16dd81ecb5908af30c365230a6fc0fe"
+          },
+          "ios-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/a4205b066bad5e9a8486efbb5a9c27670b847a34947d78ec6daf00a7bebbcd3c/awslc-5.19.0-1-ios-arm64.tar.gz",
+            "sha256": "a4205b066bad5e9a8486efbb5a9c27670b847a34947d78ec6daf00a7bebbcd3c"
+          },
+          "ios-sim-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/0833cd582755f8fb3648f324ddd3879b5ca137a00f4ee78c77d30b2338fb692e/awslc-5.19.0-1-ios-arm64-sim.tar.gz",
+            "sha256": "0833cd582755f8fb3648f324ddd3879b5ca137a00f4ee78c77d30b2338fb692e"
+          },
+          "linux-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/8d3902b923943a9a4cf76be7bf098371cb8715a414f749769859d94f01a56699/awslc-5.19.0-1-linux-arm64.tar.gz",
+            "sha256": "8d3902b923943a9a4cf76be7bf098371cb8715a414f749769859d94f01a56699"
+          },
+          "linux-x64": {
+            "url": "https://anoma.ly/release/awslc/files/eca8d3abe9fdde789e2a13c6585b7289cbd0a63378c9756216a3efc41cf80597/awslc-5.19.0-1-linux-x64.tar.gz",
+            "sha256": "eca8d3abe9fdde789e2a13c6585b7289cbd0a63378c9756216a3efc41cf80597"
+          },
+          "macos-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/b9ff7f1cbf1bcceb60e4c78c48d214957379593a1989ffe4d21de87d210dc942/awslc-5.19.0-1-macos-arm64.tar.gz",
+            "sha256": "b9ff7f1cbf1bcceb60e4c78c48d214957379593a1989ffe4d21de87d210dc942"
+          },
+          "macos-x64": {
+            "url": "https://anoma.ly/release/awslc/files/0b509892ec98da081c8aec08920946c6ee58481eacd02bcea743ccd49e6dc981/awslc-5.19.0-1-macos-x64.tar.gz",
+            "sha256": "0b509892ec98da081c8aec08920946c6ee58481eacd02bcea743ccd49e6dc981"
+          },
+          "windows-x64": {
+            "url": "https://anoma.ly/release/awslc/files/8abe41202f62287f19b816838cccf3aa258d0e39f399bf1a2a77abac702524b3/awslc-5.19.0-1-windows-x64.zip",
+            "sha256": "8abe41202f62287f19b816838cccf3aa258d0e39f399bf1a2a77abac702524b3"
+          }
+        },
+        "pkg/tls/awslc": {
+          "android-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/da23710d6859201dab5ff5200446b11de16dd81ecb5908af30c365230a6fc0fe/awslc-5.19.0-1-android-arm64.tar.gz",
+            "sha256": "da23710d6859201dab5ff5200446b11de16dd81ecb5908af30c365230a6fc0fe"
+          },
+          "ios-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/a4205b066bad5e9a8486efbb5a9c27670b847a34947d78ec6daf00a7bebbcd3c/awslc-5.19.0-1-ios-arm64.tar.gz",
+            "sha256": "a4205b066bad5e9a8486efbb5a9c27670b847a34947d78ec6daf00a7bebbcd3c"
+          },
+          "ios-sim-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/0833cd582755f8fb3648f324ddd3879b5ca137a00f4ee78c77d30b2338fb692e/awslc-5.19.0-1-ios-arm64-sim.tar.gz",
+            "sha256": "0833cd582755f8fb3648f324ddd3879b5ca137a00f4ee78c77d30b2338fb692e"
+          },
+          "linux-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/8d3902b923943a9a4cf76be7bf098371cb8715a414f749769859d94f01a56699/awslc-5.19.0-1-linux-arm64.tar.gz",
+            "sha256": "8d3902b923943a9a4cf76be7bf098371cb8715a414f749769859d94f01a56699"
+          },
+          "linux-x64": {
+            "url": "https://anoma.ly/release/awslc/files/eca8d3abe9fdde789e2a13c6585b7289cbd0a63378c9756216a3efc41cf80597/awslc-5.19.0-1-linux-x64.tar.gz",
+            "sha256": "eca8d3abe9fdde789e2a13c6585b7289cbd0a63378c9756216a3efc41cf80597"
+          },
+          "macos-arm64": {
+            "url": "https://anoma.ly/release/awslc/files/b9ff7f1cbf1bcceb60e4c78c48d214957379593a1989ffe4d21de87d210dc942/awslc-5.19.0-1-macos-arm64.tar.gz",
+            "sha256": "b9ff7f1cbf1bcceb60e4c78c48d214957379593a1989ffe4d21de87d210dc942"
+          },
+          "macos-x64": {
+            "url": "https://anoma.ly/release/awslc/files/0b509892ec98da081c8aec08920946c6ee58481eacd02bcea743ccd49e6dc981/awslc-5.19.0-1-macos-x64.tar.gz",
+            "sha256": "0b509892ec98da081c8aec08920946c6ee58481eacd02bcea743ccd49e6dc981"
+          },
+          "windows-x64": {
+            "url": "https://anoma.ly/release/awslc/files/8abe41202f62287f19b816838cccf3aa258d0e39f399bf1a2a77abac702524b3/awslc-5.19.0-1-windows-x64.zip",
+            "sha256": "8abe41202f62287f19b816838cccf3aa258d0e39f399bf1a2a77abac702524b3"
+          }
+        }
+      }
+    },
+    "0.0.30": {
+      "commit": "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309",
+      "commitObject": "dHJlZSBkYmVjZjhhZDFjZjI3ZGEyNWRlYjI3M2IwYWQzZWJhN2UxZTUxOGVjCnBhcmVudCA5Mzg1Mjc2ZjY4ZTgxZTEwZTEyNDE1YzJmN2E5ZDlkZmM1NjZjMjRmCmF1dGhvciBLaXQgTGFuZ3RvbiA8NzU4NzI0NStraXRsYW5ndG9uQHVzZXJzLm5vcmVwbHkuZ2l0aHViLmNvbT4gMTc5ODc1NTczOSArMDAwMApjb21taXR0ZXIgS2l0IExhbmd0b24gPDc1ODcyNDUra2l0bGFuZ3RvbkB1c2Vycy5ub3JlcGx5LmdpdGh1Yi5jb20+IDE3OTg3NTYxMzkgKzAwMDAKCmRvY3MocmVsZWFzZSk6IHJlZmluZSB2MC4wLjMwIHVwZ3JhZGUgYW5kIG1pZ3JhdGlvbiBub3RlcwoKQWRkIEJMT09EX1RPT0xDSEFJTj1sb2NhbCBibG9vZCBwa2cgdXBkYXRlIChhbmQgcGFja2FnZS5sb2NrIGNvbW1pdApub3RlKSB0byByZWxlYXNlcy9wZW5kaW5nL3YwLjAuMzAudXBncmFkZS5tZCwgYW5kIG5hbWUgQkdfRVJSX0xJTUlUIHdpdGgKZ2VuZXJhbCBleGNsdWRlLXBhdHRlcm4gd29yZGluZyBpbiB0aGUgdjAuMC4zMCBub3RlcyBhbmQgbWlncmF0aW9uIGZpbGUuCg==",
+      "sourceHash": "sha256-mNEDNGkjpdnr6GSf2+1aE/WUVuHYuYtnAm8KtZ4uTrk=",
+      "platforms": {
+        "aarch64-darwin": {
+          "asset": "blood-0.0.30-macos-arm64.tar.gz",
+          "hash": "sha256-MC6PocfN8Vgihw+MRXfrf9H0eW8Gvu26b1RfKsVQB+0="
+        },
+        "x86_64-linux": {
+          "asset": "blood-0.0.30-linux-x86_64.tar.gz",
+          "hash": "sha256-Y0cJpd89zqC2kirW1IxCbP6SmH8UV8ShPmeKtJFc8as="
+        },
+        "aarch64-linux": {
+          "asset": "blood-0.0.30-linux-arm64.tar.gz",
+          "hash": "sha256-23VckSod5UFSuhy3vrzAz3JmNWQW308p5lDfO66Wo4c="
+        }
+      },
+      "seed": {
+        "version": "0.0.29",
+        "hashes": {
+          "aarch64-darwin": "sha256-+dCMZiMuzyCsm1dlPpVW/R8h6VbnLK4rp8+CnjA+foY=",
+          "x86_64-linux": "sha256-m3lTfWCWdHl56h1j2SoUqs1KBBq44bTG6OdDKatCEIM=",
+          "aarch64-linux": "sha256-fYnDc7kyrjGMAiZE5xAfqaLNeS/yk+dgEsGavMW1ECU="
         }
       },
       "nativeArchives": {
