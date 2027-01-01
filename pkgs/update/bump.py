@@ -26,6 +26,9 @@ README = Path("README.md")
 CHECKSUMS = "SHA256SUMS.txt"
 DISPATCH = Path("compiler/drive_core/toolchain/dispatch.blood")
 SEED = Path(".github/release/seed.json")
+PACKAGES = Path("pkg")
+PACKAGE_MANIFEST = "package.blood"
+NATIVE_ARCHIVES = "nativeArchives"
 ATTEMPTS = 4
 RELEASES_PER_PAGE = 100
 OVERDUE_AFTER = timedelta(hours=24)
@@ -44,6 +47,38 @@ TARGETS = {
     "x86_64-linux": "linux-x86_64",
     "aarch64-linux": "linux-arm64",
 }
+ARCHIVE_TARGETS = frozenset(
+    {
+        "macos-arm64",
+        "macos-x64",
+        "linux-x64",
+        "linux-arm64",
+        "x86_64-unknown-linux-musl",
+        "aarch64-unknown-linux-musl",
+        "windows-x64",
+        "windows-arm64",
+        "wasm32-unknown",
+        "wasm32-wasi",
+        "ios-arm64",
+        "ios-sim-arm64",
+        "maccatalyst-arm64",
+        "tvos-arm64",
+        "tvos-sim-arm64",
+        "visionos-arm64",
+        "visionos-sim-arm64",
+        "watchos-arm64",
+        "watchos-sim-arm64",
+        "android-arm64",
+    }
+)
+ARCHIVE_FIELDS = ("target", "url", "sha256")
+ARCHIVE_URL = re.compile(r"https://[^/@\x00-\x20\x7f\\?#]+/[^\x00-\x20\x7f\\?#]*\.(?:tar\.gz|zip)")
+ARCHIVE_SHA256 = re.compile(r"[0-9a-f]{64}")
+PLAIN_STRING = re.compile(r'"[^"\\$\r\n]*"')
+MANIFEST_GAP = re.compile(r"(?:\s|//[^\r\n]*)+")
+MANIFEST_TOKEN = re.compile(r'''r"[^"]*"|r#"(?:[^"]|"(?!#))*"#|"(?!"")(?:[^"\\]|\\.)*"|[][{},:]|[^][{},:"/\s]+''', re.DOTALL)
+MANIFEST_MARKS = frozenset("[]{},:")
+NativeArchives = dict[str, dict[str, dict[str, str]]]
 Result = TypeVar("Result")
 
 
@@ -63,6 +98,85 @@ class Attestation(NamedTuple):
 class Source(NamedTuple):
     hash: str
     path: Path
+
+
+class Constructor(NamedTuple):
+    tag: str
+    fields: dict[str, Any]
+
+
+class ManifestReader:
+    def __init__(self, text: str) -> None:
+        self._tokens = self._tokenize(text.removeprefix("\ufeff"))
+        self._position = 0
+
+    @staticmethod
+    def _tokenize(text: str) -> list[str]:
+        tokens: list[str] = []
+        position = 0
+        while position < len(text):
+            gap = MANIFEST_GAP.match(text, position)
+            if gap:
+                position = gap.end()
+                continue
+            token = MANIFEST_TOKEN.match(text, position)
+            if not token:
+                raise BumpError(f"cannot read {text[position : position + 20]!r}")
+            tokens.append(token.group())
+            position = token.end()
+        return tokens
+
+    def _peek(self) -> str:
+        return self._tokens[self._position] if self._position < len(self._tokens) else ""
+
+    def _take(self, expected: str = "") -> str:
+        token = self._peek()
+        if not token or (expected and token != expected):
+            raise BumpError(f"expected {expected or 'a value'}, not {token or 'the end of the file'}")
+        self._position += 1
+        return token
+
+    def _items(self, closer: str, read_item: Callable[[], None]) -> None:
+        while self._peek() != closer:
+            read_item()
+            if self._peek() == ",":
+                self._take()
+        self._take(closer)
+
+    def _value(self) -> Any:
+        token = self._take()
+        if token == "[":
+            values: list[Any] = []
+            self._items("]", lambda: values.append(self._value()))
+            return values
+        if token in MANIFEST_MARKS:
+            raise BumpError(f"expected a value, not {token}")
+        if token.endswith('"') or token.endswith('"#') or self._peek() != "{":
+            return token
+        self._take("{")
+        fields: dict[str, Any] = {}
+
+        def read_field() -> None:
+            name = self._take().removeprefix("r#")
+            self._take(":")
+            if name in fields:
+                raise BumpError(f"{token} names {name} twice")
+            fields[name] = self._value()
+
+        self._items("}", read_field)
+        return Constructor(token.removeprefix(".").removeprefix("r#"), fields)
+
+    def package(self) -> Constructor:
+        value = self._value()
+        if self._position != len(self._tokens):
+            raise BumpError(f"expected one value in the file, not {self._peek()} after it")
+        return expect_constructor(value, "Package")
+
+
+def expect_constructor(value: Any, tag: str) -> Constructor:
+    if not isinstance(value, Constructor) or value.tag != tag:
+        raise BumpError(f"expected {tag} {{ .. }}")
+    return value
 
 
 def with_retries(operation: Callable[[], Result]) -> Result:
@@ -354,6 +468,82 @@ def read_seed(source: Path) -> dict[str, object] | None:
     return parse_seed(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
+def parse_archive(value: Any) -> tuple[str, dict[str, str]]:
+    fields = expect_constructor(value, "Archive").fields
+    if set(fields) != set(ARCHIVE_FIELDS):
+        raise BumpError(f"an Archive needs exactly {', '.join(ARCHIVE_FIELDS)}, not {', '.join(fields) or 'no fields'}")
+    for name, literal in fields.items():
+        if not isinstance(literal, str) or not PLAIN_STRING.fullmatch(literal):
+            raise BumpError(f"the {name} of an Archive must be a plain string")
+    target, url, sha256 = (fields[name][1:-1] for name in ARCHIVE_FIELDS)
+    if target not in ARCHIVE_TARGETS:
+        raise BumpError(f"{target!r} is not a canonical archive target")
+    if not ARCHIVE_URL.fullmatch(url):
+        raise BumpError(f"{url!r} is not an https:// URL of a .tar.gz or .zip archive")
+    if not ARCHIVE_SHA256.fullmatch(sha256):
+        raise BumpError(f"{sha256!r} is not 64 lowercase hex digits")
+    return target, {"url": url, "sha256": sha256}
+
+
+def parse_package_archives(text: str) -> dict[str, dict[str, str]]:
+    ffi = ManifestReader(text).package().fields.get("ffi", ".None")
+    if ffi == ".None":
+        return {}
+    if isinstance(ffi, Constructor) and ffi.tag == "Some":
+        if set(ffi.fields) != {"value"}:
+            raise BumpError("expected .Some { value: Ffi { .. } }")
+        ffi = ffi.fields["value"]
+    values = expect_constructor(ffi, "Ffi").fields.get("archives", [])
+    if not isinstance(values, list):
+        raise BumpError("archives must be a list of Archive { target, url, sha256 }")
+    archives: dict[str, dict[str, str]] = {}
+    for value in values:
+        target, archive = parse_archive(value)
+        if target in archives:
+            raise BumpError(f"archives names {target} twice")
+        archives[target] = archive
+    return dict(sorted(archives.items()))
+
+
+def find_package_manifests(source: Path) -> list[Path]:
+    root = source / PACKAGES
+    if root.is_symlink():
+        raise BumpError(f"{PACKAGES} is a symbolic link")
+    if not root.is_dir():
+        return []
+
+    def refuse(error: OSError) -> None:
+        raise error
+
+    manifests: list[Path] = []
+    for directory, names, files in os.walk(root, onerror=refuse):
+        manifest = Path(directory, PACKAGE_MANIFEST)
+        for path in (*(Path(directory, name) for name in names), manifest):
+            if path.is_symlink():
+                raise BumpError(f"{path.relative_to(source)} is a symbolic link")
+        if PACKAGE_MANIFEST in files:
+            manifests.append(manifest)
+    return sorted(manifests)
+
+
+def read_native_archives(source: Path) -> NativeArchives:
+    found: NativeArchives = {}
+    for manifest in find_package_manifests(source):
+        relative = manifest.relative_to(source)
+        try:
+            archives = parse_package_archives(manifest.read_text(encoding="utf-8"))
+        except BumpError as error:
+            raise BumpError(f"{relative}: {error}") from error
+        if archives:
+            found[relative.parent.as_posix()] = archives
+    return dict(sorted(found.items()))
+
+
+def changed_keys(pinned: dict[str, Any], release: dict[str, Any]) -> list[str]:
+    backfilled = {NATIVE_ARCHIVES} - pinned.keys()
+    return sorted(key for key in (pinned.keys() | release.keys()) - backfilled if pinned.get(key) != release.get(key))
+
+
 def find_pin(start: Path) -> Path:
     for directory in (start, *start.parents):
         if (directory / PIN).is_file():
@@ -419,9 +609,11 @@ def bump(pin_path: Path, requested: str | None, *, set_default: bool) -> str:
     seed = read_seed(source.path)
     if seed is not None:
         release["seed"] = seed
+    native_archives = read_native_archives(source.path)
+    if native_archives:
+        release[NATIVE_ARCHIVES] = native_archives
 
-    pinned = current["releases"].get(version, release)
-    changed = sorted(key for key in {**pinned, **release} if pinned.get(key) != release.get(key))
+    changed = changed_keys(current["releases"].get(version, release), release)
     if changed:
         raise BumpError(f"{pin_path} already pins v{version} with another {', '.join(changed)}; a published release must not change")
 
@@ -450,6 +642,8 @@ def bump(pin_path: Path, requested: str | None, *, set_default: bool) -> str:
         write_atomically(path, contents)
     if set_default:
         return f"{pin_path}: Blood v{current['default']} -> v{version}"
+    if version in current["releases"]:
+        return f"{pin_path}: updated Blood v{version}; the default stays v{current['default']}"
     return f"{pin_path}: added Blood v{version}; the default stays v{current['default']}"
 
 

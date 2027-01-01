@@ -1,0 +1,13 @@
+namespace secure
+
+test "AWS-LC computes the RFC 4231 HMAC-SHA-256 tag" {
+    let tag = provide { crypto.awslc.Sys, crypto.awslc.Live } {
+        authenticate("Jefe", "what do ya want for nothing?")?
+    }
+    assert tag == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+}
+
+test "an AWS-LC client and server exchange a message over TLS 1.3" {
+    let received = provide { tls.awslc.Sys, tls.awslc.Live } { exchange("ping")? }
+    assert received.view_of() == b"ping"
+}

@@ -34,6 +34,8 @@ DISPATCH = '/// Older than `OLDEST_CHECKOUT_PIN`.\npub const OLDEST_CHECKOUT_PIN
 SEED = {"tag": "v1.2.2", "sha256": {"linux-x86_64": "a" * 64, "macos-arm64": "b" * 64, "windows-x86_64": "c" * 64}}
 OLD_RELEASE = {"commit": "0" * 40, "commitObject": "", "sourceHash": "sha256-old", "platforms": {}}
 OLD_PINS = {"default": "1.2.2", "oldestPin": "1.1.0", "releases": {"1.2.2": OLD_RELEASE, "1.10.0": OLD_RELEASE}}
+ARCHIVE_URL = "https://example.com/native.tar.gz"
+ARCHIVE_SHA256 = "a" * 64
 README_PROJECT_VERSION = re.compile(r'version = "0\.1\.0";')
 README_VERSION_MENTION = re.compile(
     r"(?<![0-9A-Za-z._-])v?(" + bump.VERSION.pattern + r")(?![0-9A-Za-z-]|(?:\.[0-9A-Za-z]))",
@@ -48,6 +50,14 @@ WORKFLOW_BADGES = tuple(
     f"https://github.com/grisetio/blood-nix/actions/workflows/{workflow}/badge.svg?branch=main"
     for workflow in ("ci.yml", "verify-source.yml")
 )
+
+
+def archive_entry(target: str = "linux-x64", url: str = ARCHIVE_URL, sha256: str = ARCHIVE_SHA256) -> str:
+    return f'Archive {{ target: "{target}", url: "{url}", sha256: "{sha256}" }}'
+
+
+def package_manifest(*archives: str) -> str:
+    return f'Package {{ name: "native", ffi: Ffi {{ symbols: [], archives: [{", ".join(archives)}] }} }}\n'
 
 
 def release_badge(message: str) -> str:
@@ -382,6 +392,139 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(sleep.call_count, bump.ATTEMPTS - 1)
 
 
+class PackageArchivesTest(unittest.TestCase):
+    def assert_refused(self, message: str, text: str) -> None:
+        with self.subTest(text), self.assertRaisesRegex(bump.BumpError, message):
+            bump.parse_package_archives(text)
+
+    def test_reads_every_spelling_of_an_ffi_field(self) -> None:
+        expected = {"linux-x64": {"url": ARCHIVE_URL, "sha256": ARCHIVE_SHA256}}
+        ffi = f"Ffi {{ archives: [{archive_entry()}] }}"
+        for value in (ffi, f".Some {{ value: {ffi} }}"):
+            with self.subTest(value):
+                self.assertEqual(bump.parse_package_archives(f"Package {{ ffi: {value} }}"), expected)
+        for fields in ("", "ffi: .None", "ffi: Ffi {}", 'ffi: .Some { value: Ffi { symbols: ["a"] } }', "ffi: Ffi { archives: [] }"):
+            with self.subTest(fields):
+                self.assertEqual(bump.parse_package_archives(f"Package {{ {fields} }}"), {})
+
+    def test_reads_a_manifest_that_uses_the_whole_data_syntax(self) -> None:
+        text = (
+            "\ufeff/// Archives: [Archive { }]\nPackage {\n"
+            '    name: "native"\n'
+            '    deps: [Dep { name: "a", caps: [.Fs, .Net], source: .Git { url: "https://example.com/a" } }]\n'
+            '    note: r#"a "quoted" // value"#\n'
+            '    pattern: r"[{"\n'
+            '    escaped: "\\"}\\\\"\n'
+            f"    r#ffi: Ffi {{\n        r#archives: [\n            {archive_entry('windows-x64')}\n"
+            f"            {archive_entry('android-arm64')},\n        ]\n        common: Link {{ count: 1 }}\n    }}\n}}\n"
+        )
+        self.assertEqual(list(bump.parse_package_archives(text)), ["android-arm64", "windows-x64"])
+
+    def test_accepts_only_canonical_targets_once(self) -> None:
+        for target in bump.ARCHIVE_TARGETS:
+            with self.subTest(target):
+                self.assertEqual(list(bump.parse_package_archives(package_manifest(archive_entry(target)))), [target])
+        self.assertEqual(len(bump.ARCHIVE_TARGETS), 20)
+        for target in ("", " linux-x64", "x86_64-linux", "x86_64-unknown-linux-gnu", "wasm32", "windows-x86_64", "apple"):
+            self.assert_refused("not a canonical archive target", package_manifest(archive_entry(target)))
+        self.assert_refused("names linux-x64 twice", package_manifest(archive_entry(), archive_entry()))
+
+    def test_accepts_only_archive_urls_that_blood_downloads(self) -> None:
+        for url in ("https://example.com/a.zip", "https://example.com:8443/a/b@1/c.tar.gz", "https://example.com/.zip"):
+            with self.subTest(url):
+                self.assertEqual(bump.parse_package_archives(package_manifest(archive_entry(url=url)))["linux-x64"]["url"], url)
+        for url in (
+            "",
+            "http://example.com/a.tar.gz",
+            "HTTPS://example.com/a.tar.gz",
+            "https:///a.tar.gz",
+            "https://example.tar.gz",
+            "https://user:pass@example.com/a.tar.gz",
+            "https://example.com/a.tar.gz?x=1",
+            "https://example.com/a.tar.gz#x",
+            "https://example.com/a.tar.xz",
+            "https://example.com/a b.tar.gz",
+            "https://example.com/a\x7f.tar.gz",
+        ):
+            self.assert_refused("is not an https:// URL", package_manifest(archive_entry(url=url)))
+        for url in ("https://example.com/a\\\\b.tar.gz", "https://example.com/$name.tar.gz"):
+            self.assert_refused("must be a plain string", package_manifest(archive_entry(url=url)))
+
+    def test_accepts_only_lowercase_sha256(self) -> None:
+        for sha256 in ("", "a" * 63, "a" * 65, "A" * 64, "g" * 64, "\u0661" * 64):
+            self.assert_refused("64 lowercase hex digits", package_manifest(archive_entry(sha256=sha256)))
+
+    def test_refuses_other_shapes(self) -> None:
+        for message, text in (
+            ("expected Package", "Workspace {}"),
+            ("expected Ffi", "Package { ffi: .Other }"),
+            ("expected Ffi", 'Package { ffi: "Ffi" }'),
+            ("expected Ffi", "Package { ffi: .Some { value: .None } }"),
+            ("expected .Some", "Package { ffi: .Some { other: Ffi {} } }"),
+            ("must be a list", f"Package {{ ffi: Ffi {{ archives: {archive_entry()} }} }}"),
+            ("expected Archive", "Package { ffi: Ffi { archives: [Link {}] } }"),
+            ("needs exactly target, url, sha256", package_manifest('Archive { target: "linux-x64" }')),
+            ("needs exactly target, url, sha256", package_manifest(archive_entry().replace(" }", ', extra: "1" }'))),
+            ("must be a plain string", package_manifest("Archive { target: linux, url: [], sha256: .None }")),
+            ("names ffi twice", "Package { ffi: .None, r#ffi: Ffi {} }"),
+            ("end of the file", "Package { ffi: Ffi {"),
+            ("expected one value", "Package {} Package {}"),
+            ("cannot read", 'Package { note: """block""" }'),
+            ("expected a value", "Package { ffi: , }"),
+        ):
+            self.assert_refused(message, text)
+
+
+class NativeArchivesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.source = Path(directory.name).resolve()
+
+    def write(self, path: str, text: str) -> Path:
+        file = self.source / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+        return file
+
+    def test_reads_each_package_that_has_archives(self) -> None:
+        self.assertEqual(bump.read_native_archives(self.source), {})
+        self.write("package.blood", package_manifest(archive_entry("macos-x64")))
+        self.write("pkg/plain/package.blood", 'Package { name: "plain" }')
+        self.write("pkg/tls/package.blood", 'Package { name: "tls" }')
+        self.write("pkg/tls/native/package.blood", package_manifest(archive_entry("linux-x64"), archive_entry("linux-arm64")))
+        self.write("pkg/a/package.blood", package_manifest(archive_entry()))
+        found = bump.read_native_archives(self.source)
+        self.assertEqual({path: list(archives) for path, archives in found.items()}, {"pkg/a": ["linux-x64"], "pkg/tls/native": ["linux-arm64", "linux-x64"]})
+        self.assertEqual(list(found), ["pkg/a", "pkg/tls/native"])
+
+    def test_names_the_manifest_it_refuses(self) -> None:
+        self.write("pkg/bad/package.blood", package_manifest(archive_entry("plan9")))
+        with self.assertRaisesRegex(bump.BumpError, "^pkg/bad/package.blood: 'plan9'"):
+            bump.read_native_archives(self.source)
+
+    def test_refuses_symbolic_links(self) -> None:
+        outside = self.write("outside/package.blood", package_manifest(archive_entry()))
+        for link, target in (
+            ("pkg", outside.parent),
+            ("pkg/linked", outside.parent),
+            ("pkg/a/b/linked", outside.parent),
+            ("pkg/a/package.blood", outside),
+            ("pkg/a/package.blood", self.source / "absent"),
+        ):
+            with self.subTest(link=link, target=target.name):
+                path = self.source / link
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.symlink_to(target)
+                with self.assertRaisesRegex(bump.BumpError, f"^{link} is a symbolic link"):
+                    bump.read_native_archives(self.source)
+                path.unlink()
+                for directory in sorted((self.source / "pkg").rglob("*"), reverse=True):
+                    directory.rmdir()
+                if (self.source / "pkg").exists():
+                    (self.source / "pkg").rmdir()
+
+
 class CommandTest(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -494,6 +637,52 @@ class CommandTest(unittest.TestCase):
             for arguments in ((), (VERSION,), ("--no-default", VERSION)):
                 with self.subTest(key=key, arguments=arguments):
                     self.assert_refuses(f"already pins v1.2.3 with another {key};", *arguments)
+
+    def write_native_package(self, *archives: str) -> dict[str, object]:
+        manifest = self.source / "pkg/native/package.blood"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(package_manifest(*archives), encoding="utf-8")
+        return bump.read_native_archives(self.source)
+
+    def test_pins_the_native_archives_of_a_new_release(self) -> None:
+        archives = self.write_native_package(archive_entry("macos-arm64"), archive_entry())
+        self.assertEqual(self.run_command()[0], 0)
+        self.assertEqual(self.pins()["releases"][VERSION], {**self.release, "nativeArchives": archives})
+        self.assertEqual(list(archives["pkg/native"]), ["linux-x64", "macos-arm64"])
+        self.assertEqual(self.pin.read_text(encoding="utf-8"), bump.render(self.pins()))
+
+    def test_backfills_native_archives_of_a_pinned_release_once(self) -> None:
+        self.assertEqual(self.run_command("--no-default", VERSION)[0], 0)
+        before = self.pins()
+        archives = self.write_native_package(archive_entry())
+        status, output, _ = self.run_command("--no-default", VERSION)
+        self.assertEqual(status, 0)
+        self.assertIn("updated Blood v1.2.3; the default stays v1.2.2", output)
+        releases = {**before["releases"], VERSION: {**self.release, "nativeArchives": archives}}
+        self.assertEqual(self.pins(), {**before, "releases": releases})
+        self.assertIn("already pins Blood v1.2.3", self.run_command("--no-default", VERSION)[1])
+
+    def test_refuses_to_change_or_remove_pinned_native_archives(self) -> None:
+        self.write_native_package(archive_entry())
+        self.assertEqual(self.run_command("--no-default", VERSION)[0], 0)
+        for archives in ((archive_entry(sha256="b" * 64),), (archive_entry(), archive_entry("linux-arm64")), ()):
+            with self.subTest(archives):
+                self.write_native_package(*archives)
+                self.assert_refuses("already pins v1.2.3 with another nativeArchives;", "--no-default", VERSION)
+
+    def test_refuses_to_backfill_native_archives_into_a_changed_release(self) -> None:
+        self.write_native_package(archive_entry())
+        for key, value in (("sourceHash", "sha256-other"), ("seed", None)):
+            pinned = {name: entry for name, entry in {**self.release, key: value}.items() if entry is not None}
+            self.pin.write_text(bump.render({**OLD_PINS, "releases": {**OLD_PINS["releases"], VERSION: pinned}}), encoding="utf-8")
+            with self.subTest(key):
+                self.assert_refuses(f"already pins v1.2.3 with another {key};", "--no-default", VERSION)
+
+    def test_refuses_a_release_with_an_invalid_native_archive(self) -> None:
+        manifest = self.source / "pkg/native/package.blood"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(package_manifest(archive_entry("plan9")), encoding="utf-8")
+        self.assert_refuses("pkg/native/package.blood: 'plan9' is not a canonical archive target")
 
     def test_reports_failures_and_keeps_the_pin(self) -> None:
         for arguments, message in ((("9.9.9",), "release not found"), (("nonsense",), "not a release version")):
@@ -658,12 +847,27 @@ class RepositoryPinTest(unittest.TestCase):
     def test_every_release_pins_its_source_and_platforms(self) -> None:
         for version, release in self.releases.items():
             with self.subTest(version):
-                self.assertLessEqual(set(release), {"commit", "commitObject", "sourceHash", "platforms", "seed"})
+                self.assertLessEqual(set(release), {"commit", "commitObject", "sourceHash", "platforms", "seed", "nativeArchives"})
                 self.assert_sha256(release["sourceHash"])
                 assets = {system: platform["asset"] for system, platform in release["platforms"].items()}
                 self.assertEqual(assets, {system: bump.asset_name(system, version) for system in bump.TARGETS})
                 for platform in release["platforms"].values():
                     self.assert_sha256(platform["hash"])
+
+    def test_every_native_archive_is_one_that_blood_downloads(self) -> None:
+        for version, release in self.releases.items():
+            if "nativeArchives" not in release:
+                continue
+            native_archives = release["nativeArchives"]
+            self.assertTrue(native_archives)
+            self.assertEqual(list(native_archives), sorted(native_archives))
+            for path, archives in native_archives.items():
+                self.assertTrue(archives)
+                self.assertRegex(path, r"\Apkg(?:/[0-9a-z_]+)+\Z")
+                self.assertEqual(list(archives), sorted(archives))
+                for target, archive in archives.items():
+                    with self.subTest(version=version, path=path, target=target):
+                        self.assertEqual(bump.parse_package_archives(package_manifest(archive_entry(target, **archive))), {target: archive})
 
     def test_every_seed_matches_the_release_it_names(self) -> None:
         for version, release in self.releases.items():

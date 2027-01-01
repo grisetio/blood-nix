@@ -1,0 +1,6 @@
+namespace app
+
+test "compiles against the headers of both archives" {
+    let sum = provide { tarball.Header, zipped.Header } { answer() }
+    assert sum == 42
+}

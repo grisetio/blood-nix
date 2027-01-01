@@ -143,6 +143,21 @@ in
     app="cc= sdk= hardening=default ${outOfProcess}"
     library="libllvm=${llvmLibrary}"
 
+    provides() {
+      succeeds env -i "$wrapper" nest -- "$1" --version
+      if ! grep -Fq "$2" "$TMPDIR/log"; then
+        fail "expected the wrapper's fallback $1 to be $2"
+      fi
+    }
+    provides curl "curl "
+    provides gzip "gzip "
+    provides tar "${
+      if isDarwin
+      then "bsdtar"
+      else "GNU tar"
+    }"
+    ${lib.optionalString isLinux "provides bsdtar bsdtar"}
+
     toolchain "$host ${inProcess}" "$wrapper" build
     toolchain "$host ${outOfProcess}" "$TMPDIR/probe/wrapper-without-libllvm" build
     toolchain "cc=${cc}/bin/clang sdk=/my/sdk hardening=default ${inProcess}" SDKROOT=/my/sdk "$wrapper" build

@@ -1,0 +1,5 @@
+namespace zipped
+
+pub extern service Header {
+    fn answer() -> u32 = "zipped_answer";
+}

@@ -1,0 +1,10 @@
+namespace app
+
+pub fn answer() -> u32 needs { tarball.Header, zipped.Header } {
+    tarball.Header.answer() + zipped.Header.answer()
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let sum = provide { tarball.Header, zipped.Header } { answer() }
+    std.sys.Stdio.write_out("$sum\n")?
+}

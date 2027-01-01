@@ -1,0 +1,35 @@
+Package {
+    name: "tarball"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["tarball_answer"]
+        archives: [
+            Archive {
+                target: "android-arm64"
+                url: "https://example.com/android.tar.gz"
+                sha256: "06b47b21f4a0cbd33010649b7b966f1eeaa93f20f25e175c2fc9dcab71a9d527"
+            }
+            Archive {
+                target: "linux-arm64"
+                url: "https://example.com/flat.tar.gz"
+                sha256: "392cd76cf29c8f69860568d1da13b1cec54f00baff49998c2f2b775d26bd9adc"
+            }
+            Archive {
+                target: "linux-x64"
+                url: "https://example.com/flat.tar.gz"
+                sha256: "392cd76cf29c8f69860568d1da13b1cec54f00baff49998c2f2b775d26bd9adc"
+            }
+            Archive {
+                target: "macos-arm64"
+                url: "https://example.com/flat.tar.gz"
+                sha256: "392cd76cf29c8f69860568d1da13b1cec54f00baff49998c2f2b775d26bd9adc"
+            }
+            Archive {
+                target: "macos-x64"
+                url: "https://example.com/flat.tar.gz"
+                sha256: "392cd76cf29c8f69860568d1da13b1cec54f00baff49998c2f2b775d26bd9adc"
+            }
+        ]
+        common: Link { c_sources: ["tarball.c"] }
+    }
+}
