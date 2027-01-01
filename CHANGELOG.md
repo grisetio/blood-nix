@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.11.0 - 2027-01-01
+
 ### Added
 
 - Blood packages expose `libllvm` for Nix's `libLLVM` from the same LLVM toolchain as `blood.cc`, and `nativeArchives` for the release's official `Ffi.archives` metadata.
@@ -12,6 +14,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The default release is Blood `v0.0.30`. It raises Blood's security floor from `v0.0.29` to `v0.0.30`, so a project that pins an older release must upgrade or set `allowOldToolchain = true`.
 - The `blood` wrapper appends `curl`, `gzip`, and `tar`/`bsdtar` (`libarchive`) as `PATH` fallbacks so Blood can download and unpack `Ffi.archives` in minimal environments.
 - `just bump` records official `pkg/**/package.blood` `Ffi.archives` metadata into `pkgs/releases.json` from the attested release source (backfilled for Blood `v0.0.28` and `v0.0.29`).
 
