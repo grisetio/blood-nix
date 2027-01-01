@@ -1,0 +1,12 @@
+Package {
+    name: "root_app"
+    ffi: Ffi {
+        archives: [
+            Archive {
+                target: "linux-x64"
+                url: "https://example.com/root.tar.gz"
+                sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+        ]
+    }
+}

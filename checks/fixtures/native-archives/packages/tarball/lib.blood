@@ -1,0 +1,5 @@
+namespace tarball
+
+pub extern service Header {
+    fn answer() -> u32 = "tarball_answer";
+}

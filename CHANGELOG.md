@@ -6,7 +6,18 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Blood packages expose `libllvm` for Nix's `libLLVM` from the same LLVM toolchain as `blood.cc`.
+- Blood packages expose `libllvm` for Nix's `libLLVM` from the same LLVM toolchain as `blood.cc`, and `nativeArchives` for the release's official `Ffi.archives` metadata.
+- Offline and hash-free support for prebuilt `Ffi.archives` (including Blood's official `crypto.awslc` and `tls.awslc` packages and local workspace manifests) in `buildBloodPackage`, `fetchBloodDeps`, and `mkDevShell`, including host and cross-target archive staging.
+- `fetchBloodDeps` accepts `target` and fetches both host and cross-target `Ffi.archives` in `depsHash` mode using `BLOOD_NATIVE_TARGET`, with `curl`, CA bundles, and `bsdtar` wired in.
+
+### Changed
+
+- The `blood` wrapper appends `curl`, `gzip`, and `tar`/`bsdtar` (`libarchive`) as `PATH` fallbacks so Blood can download and unpack `Ffi.archives` in minimal environments.
+- `just bump` records official `pkg/**/package.blood` `Ffi.archives` metadata into `pkgs/releases.json` from the attested release source (backfilled for Blood `v0.0.28` and `v0.0.29`).
+
+### Fixed
+
+- `mkDevShell`'s cache seeding merges individual `native/<sha256>/` slots into an existing `native/` cache directory while validating that the `native/` parent directory is safe and not a symlink.
 
 ### Changed
 

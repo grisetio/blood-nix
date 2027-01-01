@@ -301,14 +301,57 @@
     }).bloodDeps;
 
   makeOfflineDeps = callPackage ../pkgs/build-blood-package/offline-deps.nix;
-  defaultReleaseProject = callPackage ./default-release.nix {inherit blood;};
-  defaultRelease =
+  defaultReleaseProjects = callPackage ./default-release.nix {inherit blood;};
+  buildForDefaultRelease = pname: {
+    source,
+    deps,
+  }:
     (buildBloodPackage {
-      pname = "default-release";
+      inherit pname;
       version = "0.1.0";
-      src = defaultReleaseProject.source;
+      src = source;
     })
-    .overrideAttrs {bloodDeps = defaultReleaseProject.deps {};};
+    .overrideAttrs {bloodDeps = deps {};};
+  defaultRelease = buildForDefaultRelease "default-release" defaultReleaseProjects.markdown;
+  awslc = buildForDefaultRelease "awslc" defaultReleaseProjects.awslc;
+
+  nativeArchives = callPackage ./native-archives.nix {};
+  nativeProject = {
+    pname = "native-archives";
+    version = "0.1.0";
+    src = nativeArchives.project;
+  };
+  nativeDependent = buildBloodPackage.override {inherit (nativeArchives) offlineDeps;} (nativeProject // {entry = "app.main";});
+  crossNativeArgs = nativeProject // {target = "aarch64-linux-android28";};
+  crossNativeDeps = fetchBloodDeps.override {inherit (nativeArchives) offlineDeps;} crossNativeArgs;
+  downloadingBlood =
+    writeShellScriptBin "blood" ''
+      PATH="${nativeArchives.curl}/bin:$PATH" exec ${lib.getExe blood} "$@"
+    ''
+    // {inherit (blood) version;};
+  crossNativeReferenceCache = unpinned (fetchBloodDeps (crossNativeArgs
+    // {
+      blood = downloadingBlood;
+      depsHash = lib.fakeHash;
+      postPatch = "echo 'Lock { deps: [] }' >package.lock";
+    }));
+  refusedNativeArchive = name: sha256:
+    testers.testBuildFailure (nativeArchives.offlineDeps {
+      name = "refused-native-archive";
+      dontUnpack = true;
+      compiler = blood;
+      target = "android-arm64";
+      allowRefusal = true;
+      localNativeArchives = [
+        {
+          inherit sha256;
+          target = "android-arm64";
+          url = "${nativeArchives.host}/${name}";
+        }
+      ];
+    });
+  changedArchive = refusedNativeArchive "flat.tar.gz" (lib.fixedWidthString 64 "0" "");
+  unsafeArchive = refusedNativeArchive "unsafe/symlink.tar.gz" "b97bccd97195f5e80c1e3177788cc039e79134ff3a2d42b16679bb8d441c429a";
 
   gitPackages =
     runCommand "blood-git-packages" {
@@ -454,6 +497,8 @@ in
         test "$("$app")" = '<h1 id="locked">Locked</h1>'
       done
       test "$(${lib.getExe gitDependent})" = "hello and goodbye 33"
+      test "$(${lib.getExe awslc})" = "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843 sent over TLS"
+      test "$(${lib.getExe nativeDependent})" = 42
       grep -Fq 'package hash mismatch before parse: md' ${tamperedHash}/testBuildFailure.log
       grep -Fq "the fetched files differ from the commit's tree" ${incompleteTree}/testBuildFailure.log
       grep -Fq 'package.lock says refs/tags/v0.1.0' ${movedTag}/testBuildFailure.log
@@ -461,9 +506,12 @@ in
       grep -Fq 'fetchBloodDeps: blood pkg fetch changed package.lock' ${rewrittenFetchLock}/testBuildFailure.log
 
       compare_caches() {
-        python3 -I ${./compare-package-caches.py} ${gitReferenceCache} "$1"
+        python3 -I ${./compare-package-caches.py} "$1" "$2"
       }
-      compare_caches ${gitMirrorCache}
+      compare_caches ${gitReferenceCache} ${gitMirrorCache}
+      compare_caches ${crossNativeReferenceCache} ${crossNativeDeps}
+      test "$(ls -A ${crossNativeDeps}/native | wc -l)" = 3
+      test "$(ls -A ${nativeDependent.bloodDeps}/native | wc -l)" = 2
       manifest="$(cd ${gitMirrorCache} && find . -name package.blood -printf '%P\n' -quit)"
       receipt="$(cd ${gitMirrorCache} && find . -maxdepth 1 -name '.git-*' -printf '%P\n' -quit)"
       reports_change() {
@@ -473,7 +521,7 @@ in
         cp -r ${gitMirrorCache} changed
         chmod -R u+w changed
         "$@"
-        if compare_caches changed 2>differences || [ "$(cat differences)" != "$expected" ]; then
+        if compare_caches ${gitReferenceCache} changed 2>differences || [ "$(cat differences)" != "$expected" ]; then
           echo "expected the cache comparison to report '$expected' after: $*" >&2
           cat differences >&2
           exit 1
@@ -482,6 +530,30 @@ in
       reports_change "changed: $manifest" sed -i 's/version/Version/' "changed/$manifest"
       reports_change "changed: $manifest" chmod a+x "changed/$manifest"
       reports_change "missing: $receipt" rm "changed/$receipt"
+
+      grep -Fq "the archive's SHA-256 is" ${changedArchive}/testBuildFailure.log
+      grep -Fq 'is not a regular file or a directory' ${unsafeArchive}/testBuildFailure.log
+      stage_archive() {
+        name="''${1##*/}"
+        python3 -I -B ${../pkgs/build-blood-package/stage_native_archive.py} "$1" "$(sha256sum "$1" | cut -d ' ' -f 1)" "''${name#*.}" "$2"
+      }
+      for archive in ${nativeArchives.archives}/{flat,wrapped}.{tar.gz,zip}; do
+        stage_archive "$archive" "staged/''${archive##*/}"
+      done
+      for format in tar.gz zip; do
+        diff -r --exclude=.archive-sha256 "staged/flat.$format"/* "staged/wrapped.$format"/*
+      done
+      test -z "$(find staged -mindepth 2 -type d ! -perm 755)"
+      test -z "$(find staged -type f -name generate.sh ! -perm 755)"
+      test -z "$(find staged -type f ! -name generate.sh ! -perm 644)"
+      for refusal in ${nativeArchives.archives}/unsafe/*.refusal; do
+        if stage_archive "''${refusal%.refusal}" refused 2>log || ! grep -Fqf "$refusal" log || [ -n "$(ls -A refused 2>/dev/null)" ]; then
+          echo "expected the installer to refuse ''${refusal%.refusal}: $(cat "$refusal")" >&2
+          cat log >&2
+          exit 1
+        fi
+      done
+
       test "$(head -c 7 ${staticlib}/lib/libexports.a)" = '!<arch>'
       touch "$out"
     ''

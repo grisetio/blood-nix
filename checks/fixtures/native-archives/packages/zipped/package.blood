@@ -1,0 +1,30 @@
+Package {
+    name: "zipped"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["zipped_answer"]
+        archives: [
+            Archive {
+                target: "linux-arm64"
+                url: "https://example.com/wrapped.zip"
+                sha256: "6e7d7ea673764cb7df69f7b68afccb2f306e6684518b4aaa25144f73d0a5f5af"
+            }
+            Archive {
+                target: "linux-x64"
+                url: "https://example.com/wrapped.zip"
+                sha256: "6e7d7ea673764cb7df69f7b68afccb2f306e6684518b4aaa25144f73d0a5f5af"
+            }
+            Archive {
+                target: "macos-arm64"
+                url: "https://example.com/wrapped.zip"
+                sha256: "6e7d7ea673764cb7df69f7b68afccb2f306e6684518b4aaa25144f73d0a5f5af"
+            }
+            Archive {
+                target: "macos-x64"
+                url: "https://example.com/wrapped.zip"
+                sha256: "6e7d7ea673764cb7df69f7b68afccb2f306e6684518b4aaa25144f73d0a5f5af"
+            }
+        ]
+        common: Link { c_sources: ["zipped.c"] }
+    }
+}

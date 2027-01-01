@@ -1,0 +1,79 @@
+namespace secure
+
+priv const HOST: str = "example.test"
+
+priv fn at(secs: i64) -> std.time.Timestamp {
+    std.time.Timestamp { ns: secs * 1_000_000_000 }
+}
+
+pub fn authenticate(
+    key: str,
+    message: str,
+) -> str needs { crypto.Crypto } fails { crypto.Error } {
+    std.enc.hex_32(crypto.hmac.sha256(key, message)?)
+}
+
+priv fn converse(
+    client: tls.Conn,
+    server: tls.Conn,
+    message: str,
+) -> Vec<u8> needs { tls.Tls } fails { tls.Error } {
+    let to_server: Vec<u8> = []
+    let to_client: Vec<u8> = []
+    let received: Vec<u8> = []
+    let _ = tls.Tls.step(client, mut to_client, mut to_server)?
+    let _ = tls.Tls.step(server, mut to_server, mut to_client)?
+    let _ = tls.Tls.step(client, mut to_client, mut to_server)?
+    let _ = tls.Tls.step(server, mut to_server, mut to_client)?
+    tls.Tls.seal(client, message, mut to_server)?
+    let _ = tls.Tls.open_record(server, mut to_server, mut received, mut to_client)?
+    received
+}
+
+pub fn exchange(message: str) -> Vec<u8> needs { tls.Tls } fails {
+    tls.CertRejected, tls.CertWriteError, tls.Error, tls.ServerConfigError
+} {
+    let validity = tls.CertValidity { not_before: at(1_799_913_600), not_after: at(1_800_086_400) }
+    let authority_key: [u8; 32] = [0x41; 32]
+    let server_key: [u8; 32] = [0x42; 32]
+    let authority = tls.cert_ca_p256(tls.CertAuthority {
+        common_name: "Test Authority",
+        key: authority_key,
+        serial: [1; 16],
+        validity,
+    })?
+    let certificate = tls.cert_leaf_p256(
+        HOST, validity, authority.view_of(), authority_key, server_key, [2; 16],
+    )?
+    let store = tls.TrustStore.new()
+    store.insert_der(authority.view_of())?
+    let roots = std.sync.Shared.new<tls.TrustStore>(move store)
+    defer std.sync.Shared.release<tls.TrustStore>(move roots)
+
+    let listener = tls.Tls.open_server(tls.ServerConfig {
+        identities: [tls.ServerIdentity {
+            chain: [certificate],
+            key: tls.ServerKey.p256(server_key)?,
+            names: [HOST],
+        }],
+    })?
+    defer tls.Tls.close_server(move listener)
+    let server = tls.Tls.accept(listener, [0; 32])?
+    defer tls.Tls.close(move server)
+    let client = tls.Tls.open_client(
+        .Dns { name: HOST }, roots, [], [], [], [0; 32], at(1_800_000_000),
+    )?
+    defer tls.Tls.close(move client)
+    converse(client, server, message)?
+}
+
+pub fn main() needs { std.sys.Stdio } fails {
+    crypto.Error, std.Malformed, std.sys.IoError,
+    tls.CertRejected, tls.CertWriteError, tls.Error, tls.ServerConfigError
+} {
+    let tag = provide { crypto.awslc.Sys, crypto.awslc.Live } {
+        authenticate("Jefe", "what do ya want for nothing?")?
+    }
+    let received = provide { tls.awslc.Sys, tls.awslc.Live } { exchange("sent over TLS")? }
+    std.sys.Stdio.write_out("$tag ${std.text.from_utf8(received)?}\n")?
+}

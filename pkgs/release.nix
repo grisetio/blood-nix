@@ -24,6 +24,7 @@ in {
   inherit seed version systems;
   inherit (pins) oldestPin;
   inherit (release) commit commitObject;
+  nativeArchives = release.nativeArchives or {};
 
   source = fetchFromGitHub {
     owner = "anomalyco";

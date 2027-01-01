@@ -245,7 +245,7 @@ On Linux, `perf` lets `blood profile --sample`, `--lines`, and `--callers` run w
 
 It takes the same `toolchain`, `lockFile`, `allowOldToolchain` and `blood` arguments as `buildBloodPackage`. Other attributes, such as `buildInputs` and `shellHook`, go to `mkShellNoCC`. In the shell, `BLOOD_NIX_SKILL` is the directory of the agent skill for that compiler.
 
-The packages in `package.lock` are ready when the shell opens, so `blood check`, `blood build`, and `blood test` work offline. Nix gets them [the same way as for a build](#external-dependencies). Before your `shellHook` runs, the shell copies any that are missing into Blood's package cache. On Linux and macOS, that is `~/.cache/blood/v1/pkgs` unless you set `BLOOD_PKG_CACHE`, `BLOOD_CACHE_DIR` or `XDG_CACHE_HOME`. Older releases read `~/.cache/blood/pkgs` and ignore `BLOOD_CACHE_DIR`, so shells with those releases do too. The shell never changes a package that is already there, so `blood pkg add` and `blood pkg update` work as usual.
+The packages in `package.lock`, along with any prebuilt `Ffi.archives` declared by your local manifests or official Blood dependencies, are ready when the shell opens, so `blood check`, `blood build`, and `blood test` work offline. Nix gets them [the same way as for a build](#external-dependencies). Before your `shellHook` runs, the shell copies any missing packages and native archive slots into Blood's package cache. On Linux and macOS, that is `~/.cache/blood/v1/pkgs` unless you set `BLOOD_PKG_CACHE`, `BLOOD_CACHE_DIR` or `XDG_CACHE_HOME`. Older releases read `~/.cache/blood/pkgs` and ignore `BLOOD_CACHE_DIR`, so shells with those releases do too. The shell never changes a package or native archive that is already there, so `blood pkg add` and `blood pkg update` work as usual.
 
 The shell leaves the packages to `blood pkg fetch` in these cases:
 
@@ -272,16 +272,17 @@ These files are read from the top of `src`, without import from derivation. If a
 
 Run `blood pkg add` and commit `package.lock`. `buildBloodPackage` reads the packages from it, so there is no hash to copy or update:
 
-- Blood's own packages, such as `md`, come from the source of the release that builds your project.
+- Blood's own packages, such as `md`, `crypto.awslc`, and `tls.awslc`, come from the source of the release that builds your project. Any pinned `Ffi.archives` declared by Blood's official packages (when `allow_ffi: true` is locked) or by your local workspace manifests are fetched by Nix and staged into `native/<sha256>/` for the host and requested `target`.
 - For other Git packages, Nix downloads the locked commit. The repository must be public and have an `https://` URL.
 
-The build itself has no network access. Git object IDs prove that the files belong to the locked commit, and that a locked tag points to it. Blood then checks each package against its hash in `package.lock`.
+The build itself has no network access. Git object IDs prove that the files belong to the locked commit, and that a locked tag points to it. Native archives are verified against their pinned SHA-256 digests and inspected before unpacking. Blood then checks each package against its hash in `package.lock`.
 
 Use `depsHash` instead in these cases:
 
 - A derivation produces `src`, and you have no copy of its `package.lock` for `lockFile`.
-- A patch changes `package.lock`.
+- A patch changes `package.lock` or a local `Ffi.archives` list.
 - A package's repository has submodules.
+- A third-party Git dependency declares its own `Ffi.archives`.
 - You want one hash for all packages.
 
 To set it:
@@ -291,11 +292,11 @@ To set it:
 
 Repeat this when `package.lock` changes, or when Nix reports a hash mismatch after you move to another Blood release.
 
-To build the dependency cache on its own, call `blood-nix.lib.${system}.fetchBloodDeps`. The overlay, `import blood-nix { inherit pkgs; }`, and each release's `blood.fetchBloodDeps` expose the same helper. Pass `pname`, `version`, and `src`, plus any compiler arguments (`blood`, `toolchain`, `allowOldToolchain`), dependency arguments (`lockFile`, `depsHash`, `env`), and patch or unpack arguments (`sourceRoot`, `postUnpack`, `prePatch`, `patches`, `postPatch`) that you would pass to `buildBloodPackage`.
+To build the dependency cache on its own, call `blood-nix.lib.${system}.fetchBloodDeps`. The overlay, `import blood-nix { inherit pkgs; }`, and each release's `blood.fetchBloodDeps` expose the same helper. Pass `pname`, `version`, and `src`, plus any compiler arguments (`blood`, `toolchain`, `allowOldToolchain`), dependency arguments (`lockFile`, `target`, `depsHash`, `env`), and patch or unpack arguments (`sourceRoot`, `postUnpack`, `prePatch`, `patches`, `postPatch`) that you would pass to `buildBloodPackage`.
 
-`fetchBloodDeps` returns a derivation holding Blood's package cache and receipts, or `null` in automatic mode when Nix finds no locked external packages. `buildBloodPackage` exposes the same result as `package.bloodDeps`. To use the cache in a custom builder, copy it to a writable directory and set `BLOOD_PKG_CACHE` to the copy. In `depsHash` mode, a fresh fetch requires `package.lock` to exist in the unpacked source after patches and fails if `blood pkg fetch` modifies it; once the fixed-output store path is cached, Nix reuses it without re-running the fetch, and `lockFile` is still used only for toolchain selection.
+`fetchBloodDeps` returns a derivation holding Blood's package cache and receipts, or `null` in automatic mode when Nix finds no locked external packages or local `Ffi.archives`. `buildBloodPackage` exposes the same result as `package.bloodDeps`. To use the cache in a custom builder, copy it to a writable directory and set `BLOOD_PKG_CACHE` to the copy. In `depsHash` mode, a fresh fetch requires `package.lock` to exist in the unpacked source after patches and fails if `blood pkg fetch` modifies it; when `target` differs from the host, it also fetches that target's `Ffi.archives` using `BLOOD_NATIVE_TARGET`. Once the fixed-output store path is cached, Nix reuses it without re-running the fetch, and `lockFile` is still used only for toolchain selection.
 
-Each Blood package also exposes `blood.stdStore` for its sealed standard library directory, `blood.libllvm` for Nix's `libLLVM`, and `blood.source` for the compiler's attested source tree.
+Each Blood package also exposes `blood.stdStore` for its sealed standard library directory, `blood.libllvm` for Nix's `libLLVM`, `blood.nativeArchives` for the release's official `Ffi.archives` metadata, and `blood.source` for the compiler's attested source tree.
 
 ## Pin a specific Blood release
 
@@ -419,7 +420,7 @@ If you set `binary.path` or `binary.arguments`, supply the full argument list, i
 
 - **Updates come from Nix.** `blood update`, `blood toolchain install`, and `blood toolchain default` exit with status 2 and say what to do instead.
 - **The installed compiler runs.** `BLOOD_TOOLCHAIN` defaults to `local`, so a project's `toolchain:` pin does not download another compiler. `buildBloodPackage` and `mkDevShell` follow the pin instead. Set `BLOOD_TOOLCHAIN` to choose one yourself.
-- **Tools are there when you need them.** LLD follows your own `PATH`, so your version wins. The LLD that comes with `blood` records where each Nix library is, so programs find their libraries when they run. Plain `pkgs.lld` doesn't. `BLOOD_GIT` defaults to Nix's `git` so `blood pkg` does not hit macOS's `/usr/bin/git` shim inside sandboxed builds; set `BLOOD_GIT` to an absolute path to use a different Git.
+- **Tools are there when you need them.** LLD follows your own `PATH`, so your version wins. The LLD that comes with `blood` records where each Nix library is, so programs find their libraries when they run. Plain `pkgs.lld` doesn't. `BLOOD_GIT` defaults to Nix's `git` so `blood pkg` does not hit macOS's `/usr/bin/git` shim inside sandboxed builds; set `BLOOD_GIT` to an absolute path to use a different Git. The wrapper also appends `curl`, `gzip`, and `tar`/`bsdtar` (`libarchive`) to `PATH` as fallbacks so Blood can download and unpack `Ffi.archives` in minimal environments.
 - **Native builds compile Blood IR in process with `libLLVM`.** The wrapper points `BLOOD_LIBLLVM` at Nix's `libLLVM.so` on Linux and `libLLVM.dylib` on macOS, which Blood packages also expose as `blood.libllvm`. That library comes from the same LLVM toolchain as `blood.cc`, so it adds no extra store paths. On Linux, `BLOOD_RELEASE_CC`, `BLOOD_DEV_CC`, and `BLOOD_TEST_CC` default to `libllvm` for Linux targets. On macOS, `BLOOD_RELEASE_CC` defaults to `libllvm` for native Apple Silicon targets, while dev and test builds keep upstream's defaults. Set `BLOOD_RELEASE_CC=clang`, `BLOOD_DEV_CC=clang`, or `BLOOD_TEST_CC=clang` to opt out per mode, or set `BLOOD_LIBLLVM` or `BLOOD_LLVM_DLL` to choose your own library. If you override `blood` with an LLVM version below 18 or an upstream LLVM 23 release with a known loop-vectorization miscompile, the wrapper falls back to Clang.
 - **The right Clang is used.** `BLOOD_CC` defaults to Nix's wrapped `clang` for C sources, linking, LTO, PGO, sanitizers, and targets or modes that do not use `libLLVM`. A `clang` on your `PATH` is not used. If you set `BLOOD_CC` yourself, the wrapper uses your compiler and does not force `libllvm` unless you also set `BLOOD_RELEASE_CC`, `BLOOD_DEV_CC`, or `BLOOD_TEST_CC`. On Linux, Nix's `_FORTIFY_SOURCE` hardening stays on for optimized builds and is off for unoptimized ones such as `blood test`, because glibc warns about that combination and `-Werror` would turn the warning into an error.
 - **macOS programs link without Xcode.** `SDKROOT` defaults to Nix's Apple SDK. If you set `SDKROOT` or `DEVELOPER_DIR`, your choice wins. Blood still calls Apple's own tools for static libraries, and for dynamic libraries built without LTO, so those need the Xcode command line tools.

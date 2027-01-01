@@ -1,5 +1,6 @@
 {lib}: let
-  inherit (builtins) attrNames attrValues getContext isList isString length match pathExists readFile readFileType;
+  inherit (builtins) attrNames attrValues elem getContext head isList isString length match pathExists readDir readFile readFileType;
+  inherit (import ./build-blood-package/archive-target.nix {inherit lib;}) canonicalArchiveTargets;
 
   readData = import ./blood-data.nix {inherit lib;};
 
@@ -91,6 +92,7 @@
         if recordedCommit == "" && isCommit rev
         then rev
         else recordedCommit;
+      allowFfi = fields.allow_ffi or {word = "false";};
     in
       if name == ""
       then refuse "a LockedDep needs a `name`"
@@ -102,7 +104,10 @@
       then refuse "${dep} needs a `rev` or a `commit`"
       else if path != "" && !isConfined path
       then refuse "the `path` of ${dep} must stay inside its repository"
+      else if !elem allowFfi [{word = "false";} {word = "true";}]
+      then refuse "the `allow_ffi` of ${dep} must be `true` or `false`"
       else {
+        allowFfi = allowFfi.word == "true";
         inherit commit hash name path rev;
         url = text "url";
         ref = text "ref";
@@ -118,8 +123,127 @@
     else if repeated != []
     then refuse "more than one LockedDep is named ${lib.concatStringsSep ", " repeated}"
     else deps;
+
+  isArchiveUrl = url: match "https://[^/@\\?#[:cntrl:][:space:]]+/[^\\?#[:cntrl:][:space:]]*[.](tar[.]gz|zip)" url != null;
+  isSha256 = text: match "[0-9a-f]{64}" text != null;
+
+  parseNativeArchives = {
+    file,
+    text,
+  }: let
+    refuse = message: throw "${file}: ${message}";
+    data = readData {inherit file text;};
+    fieldsOf = tag: value:
+      if value.tag or null == tag
+      then value.fields
+      else refuse "expected `${tag} { .. }`";
+
+    ffi = data.value.fields.ffi or {word = ".None";};
+    ffiFields =
+      if ffi == {word = ".None";}
+      then {}
+      else if ffi.tag or null != "Some"
+      then fieldsOf "Ffi" ffi
+      else if attrNames ffi.fields == ["value"]
+      then fieldsOf "Ffi" ffi.fields.value
+      else refuse "expected `.Some { value: Ffi { .. } }`";
+
+    archive = value: let
+      fields = fieldsOf "Archive" value;
+      inherit (fields) sha256 target url;
+    in
+      if attrNames fields != ["sha256" "target" "url"] || !lib.all isString (attrValues fields)
+      then refuse "an Archive needs exactly the strings `target`, `url` and `sha256`"
+      else if !elem target canonicalArchiveTargets
+      then refuse "`${target}` is not a canonical archive target; use one of ${lib.concatStringsSep ", " canonicalArchiveTargets}"
+      else if !isArchiveUrl url
+      then refuse "the `url` for ${target} must be an https:// URL ending in .tar.gz or .zip with no userinfo, query, or fragment"
+      else if !isSha256 sha256
+      then refuse "the `sha256` for ${target} must be 64 lowercase hexadecimal digits"
+      else {inherit file sha256 target url;};
+
+    values = ffiFields.archives or [];
+    archives = map archive values;
+    repeated = attrNames (lib.filterAttrs (_: entries: length entries > 1) (lib.groupBy (entry: entry.target) archives));
+  in
+    if !lib.hasInfix "archives" text || !data.opensWith ["Package"]
+    then []
+    else if !isList values
+    then refuse "`archives` must be a list of Archive { target, url, sha256 }"
+    else if repeated != []
+    then refuse "`archives` names ${lib.concatStringsSep ", " repeated} twice"
+    else archives;
+
+  readMembers = {
+    file,
+    text,
+  }: let
+    members = (readData {inherit file text;}).value.fields.members or [];
+  in
+    if isList members && lib.all isString members
+    then members
+    else throw "${file}: `members` must be a list of strings";
+
+  workspacePackages = {
+    entriesOf,
+    file,
+  }: let
+    refuse = message: throw "${file}: ${message}";
+    child = directory: name:
+      if directory == ""
+      then name
+      else "${directory}/${name}";
+
+    descendants = isRecursive: directory:
+      lib.concatLists (lib.mapAttrsToList (name: type: let
+          path = child directory name;
+        in
+          if lib.hasPrefix "." name
+          then []
+          else if type == "symlink"
+          then refuse "`${path}` is a symbolic link, and a workspace member is a real directory"
+          else if type != "directory"
+          then []
+          else [path] ++ lib.optionals isRecursive (descendants true path))
+        (entriesOf directory));
+
+    descend = directory: segments: let
+      path = child directory (head segments);
+      type = (entriesOf directory).${head segments} or null;
+    in
+      if segments == []
+      then [directory]
+      else if type == "symlink"
+      then refuse "`${path}` is a symbolic link, and a workspace member is a real directory"
+      else if type != "directory"
+      then []
+      else descend path (lib.tail segments);
+
+    expand = member: let
+      wildcard = match "((.*)/)?([*][*]?)" member;
+      parent =
+        if wildcard == null
+        then member
+        else if head wildcard == null
+        then ""
+        else builtins.elemAt wildcard 1;
+      steps = lib.splitString "/" parent;
+      segments = lib.filter (step: step != "" && step != ".") steps;
+      isOutside = lib.hasPrefix "/" member || lib.hasInfix "//" member || lib.hasInfix "\\" member || match "[A-Za-z]:.*" member != null || elem ".." steps;
+      isCache = segments != [] && match "[.][Bb][Ll][Oo][Oo][Dd][. ]*" (head segments) != null;
+      directories = descend "" segments;
+    in
+      if isOutside
+      then refuse "member `${member}` is not inside the checkout"
+      else if isCache
+      then refuse "member `${member}` names the package cache; a workspace member lives outside `.blood`"
+      else if wildcard == null
+      then directories
+      else lib.concatMap (descendants (lib.last wildcard == "**")) directories;
+  in
+    members: lib.unique (lib.concatMap expand members);
 in {
-  inherit isLocal parseLock parseToolchain projectManifests;
+  inherit isLocal parseLock parseNativeArchives parseToolchain projectManifests workspacePackages;
 
   officialUrl = "https://github.com/anomalyco/blood.git";
 
@@ -140,6 +264,45 @@ in {
       inherit version;
       file = manifest;
     };
+
+  readLocalNativeArchives = src: let
+    root = rootOf src;
+    at = path:
+      if path == ""
+      then root
+      else root + "/${path}";
+    inDirectory = directory: name: at (lib.removePrefix "/" "${directory}/${name}");
+    entriesOf = directory:
+      lib.filterAttrs (name: type: !isFiltered src || src.filter (toString (inDirectory directory name)) type) (readDir (at directory));
+
+    readManifest = directory: name: parse: let
+      file = inDirectory directory name;
+      type = (entriesOf directory).${name} or "directory";
+    in
+      if type == "directory"
+      then []
+      else if type != "regular"
+      then throw "${toString file} must be a regular file, not a symbolic link or a special file"
+      else
+        parse {
+          file = toString file;
+          text = readFile file;
+        };
+
+    workspace = projectFile src "workspace.blood";
+    packages =
+      if workspace == null
+      then [""]
+      else
+        lib.unique (workspacePackages {
+            inherit entriesOf;
+            file = toString workspace;
+          } (readManifest "" "workspace.blood" readMembers)
+          ++ [""]);
+  in
+    if workspace == null && projectFile src "package.blood" == null
+    then []
+    else lib.concatMap (directory: readManifest directory "package.blood" parseNativeArchives) packages;
 
   readLock = {
     src ? null,

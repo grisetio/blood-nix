@@ -95,29 +95,60 @@ case "$layout" in
     ;;
 esac
 
-package_trees=("$seed"/[!.]*)
-receipts=("$seed"/.[!.]*)
-missing=()
-for entry in "${package_trees[@]}" "${receipts[@]}"; do
-  if [[ ! -e "$cache/${entry##*/}" && ! -L "$cache/${entry##*/}" ]]; then
-    missing+=("$entry")
-  fi
-done
+usable_native_dir() {
+  case "$layout" in
+    v1) usable_v1_dir "$1" ;;
+    flat) [[ ! -L "$1" ]] && { [[ ! -e "$1" ]] || [[ -d "$1" && -w "$1" && -x "$1" ]]; } ;;
+  esac
+}
 
-if ((${#missing[@]})); then
-  (umask 077 && mkdir -p "$cache")
-  staged="$(mktemp -d "$cache/.seed.XXXXXX")"
-  trap 'chmod -R u+w "$staged" && rm -rf "$staged"' EXIT
+stages=()
+remove_stages() {
+  local stage
+  for stage in "${stages[@]}"; do
+    chmod -R u+w "$stage" && rm -rf "$stage"
+  done
+}
+trap remove_stages EXIT
+
+add_missing() {
+  local destination="$1" entry missing=() name problem staged
+  shift
+  for entry in "$@"; do
+    if [[ ! -e "$destination/${entry##*/}" && ! -L "$destination/${entry##*/}" ]]; then
+      missing+=("$entry")
+    fi
+  done
+  if ((${#missing[@]} == 0)); then
+    return
+  fi
+  (umask 077 && mkdir -p "$destination")
+  staged="$(mktemp -d "$destination/.seed.XXXXXX")"
+  stages+=("$staged")
   cp -R "${missing[@]}" "$staged"
   find "$staged" -type d -exec chmod 0755 {} +
   for entry in "${missing[@]}"; do
     name="${entry##*/}"
-    if ! problem="$(mv -T -n "$staged/$name" "$cache/$name" 2>&1)" && [[ ! -e "$cache/$name" && ! -L "$cache/$name" ]]; then
+    if ! problem="$(mv -T -n "$staged/$name" "$destination/$name" 2>&1)" && [[ ! -e "$destination/$name" && ! -L "$destination/$name" ]]; then
       echo "$problem" >&2
       exit 1
     fi
   done
+}
+
+if [[ -d "$seed/native" ]] && ! usable_native_dir "$cache/native"; then
+  echo "mkDevShell: $cache/native is not a usable directory for native archives." >&2
+  exit 1
 fi
+
+packages=()
+for entry in "$seed"/[!.]* "$seed"/.[!.]*; do
+  if [[ "${entry##*/}" != native ]]; then
+    packages+=("$entry")
+  fi
+done
+add_missing "$cache" "${packages[@]}"
+add_missing "$cache/native" "$seed"/native/[!.]*
 
 if [[ -s "$refusal" ]]; then
   {

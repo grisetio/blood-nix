@@ -4,7 +4,11 @@
   blood-skill,
   callPackage,
   clang,
+  curl,
   git,
+  gnutar,
+  gzip,
+  libarchive,
   lld,
   offlineDeps,
   release,
@@ -17,8 +21,20 @@
   inherit (stdenvNoCC.hostPlatform) isDarwin isLinux;
   cc = callPackage ./cc.nix {inherit clang;};
   linker = callPackage ../lld.nix {inherit lld;};
-  fallbackPath = lib.makeBinPath ([git linker] ++ lib.optionals isLinux [cc]);
-  unwrapped = callPackage ./unwrapped.nix {inherit blood-skill fallbackPath release;};
+  bsdtar = callPackage ../bsdtar.nix {};
+  buildTools = [git linker] ++ lib.optionals isLinux [cc];
+  archiveTools =
+    [curl gzip]
+    ++ (
+      if isDarwin
+      then [bsdtar]
+      else [gnutar libarchive]
+    );
+  fallbackPath = lib.makeBinPath (buildTools ++ archiveTools);
+  unwrapped = callPackage ./unwrapped.nix {
+    inherit blood-skill release;
+    fallbackPath = lib.makeBinPath buildTools;
+  };
   defaultCC = "${cc}/bin/clang";
   defaultSDK = lib.optionalString isDarwin apple-sdk.sdkroot;
   wasmCC =
@@ -83,7 +99,7 @@ in
       inherit cc libllvm unwrapped;
       lld = linker;
       stdStore = "${unwrapped}/libexec/blood/std-store";
-      inherit (release) commit commitObject oldestPin seed source;
+      inherit (release) commit commitObject nativeArchives oldestPin seed source;
       linuxArchive = release.archive "x86_64-linux";
       rawSkill = blood-skill;
       skill = callPackage ../blood-skill/nix-managed.nix {
